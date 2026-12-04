@@ -3,8 +3,46 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gameslocal/games/football/penalty_actor_painter.dart';
 import 'package:gameslocal/games/football/penalty_motion_timeline.dart';
+import 'package:gameslocal/games/football/penalty_scene_geometry.dart';
 
 void main() {
+  for (final size in [
+    const Size(320, 640),
+    const Size(390, 844),
+    const Size(640, 320)
+  ]) {
+    test('keeper starts in front of the posts and lands on the pitch at $size',
+        () {
+      final goal = PenaltySceneGeometry.goalFor(size);
+      PenaltyActorLayout at(double time, Offset target) => PenaltyActorLayout(
+            size: size,
+            goal: goal,
+            keeperTarget: target,
+            frame: const PenaltyMotionTimeline().frame(time),
+          );
+      for (final target in [
+        const Offset(.06, .07),
+        const Offset(.94, .2),
+        const Offset(.5, .5)
+      ]) {
+        final ready = at(0, target);
+        final sole = ready.keeperCenter.dy +
+            ready.readyRect.top +
+            ready.readyRect.height * (472 / 480);
+        expect(sole, greaterThan(goal.bottom + goal.height * .08));
+        expect(ready.readyRect.height, lessThanOrEqualTo(size.height * .142));
+        expect(ready.keeperGround.dy, closeTo(sole, .001));
+        final reach = at(.84, target);
+        final landed = at(1, target);
+        expect(landed.keeperGround.dy, ready.keeperGround.dy);
+        expect(landed.keeperBounds.bottom, greaterThan(goal.bottom));
+        if (target.dx != .5) {
+          expect(landed.keeperCenter.dy, greaterThan(reach.keeperCenter.dy));
+        }
+      }
+    });
+  }
+
   test('defensive actor projection bounds malformed keeper coordinates', () {
     for (final target in [
       const Offset(100, 100),

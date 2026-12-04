@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'penalty_motion_timeline.dart';
+import 'penalty_scene_geometry.dart';
 
 /// Full-body layout used by both arenas, including the rotated keeper bounds.
 class PenaltyActorLayout {
@@ -68,11 +69,13 @@ class PenaltyActorLayout {
     final dir = keeperTarget.dx - .5;
     final reach = dir.abs();
     final t = frame.keeperPush * .28 + frame.keeperReach * .72;
-    keeperRotation = dir * .07 * t;
+    keeperRotation = dir * .19 * t * (1 - frame.keeperLanding);
     keeperDiveBlend = (frame.keeperPush * .25 + frame.keeperReach * .75) *
         (reach / .12).clamp(0.0, 1.0);
     final fit = math.min(1.0, size.width * .88 / (goal.height * 1.16));
-    final readyHeight = goal.height * .54 * fit;
+    // Scale by both goal height and view height so the keeper stays in
+    // proportion on the shorter, wider arena as well.
+    final readyHeight = math.min(goal.height * .74 * fit, size.height * .142);
     final readyWidth = readyHeight * .67;
     final diveWidth = goal.height * (1.02 + reach * .16) * fit;
     final diveHeight = diveWidth / 1.5;
@@ -97,17 +100,21 @@ class PenaltyActorLayout {
     final ys = corners.map((p) => p.dy);
     final localBounds = Rect.fromLTRB(xs.reduce(math.min), ys.reduce(math.min),
         xs.reduce(math.max), ys.reduce(math.max));
-    final start = Offset(goal.center.dx, goal.top + goal.height * .67);
-    final target = Offset(goal.left + keeperTarget.dx * goal.width,
-        goal.top + keeperTarget.dy * goal.height);
-    final raw = Offset.lerp(start, target, t)! +
-        Offset(
-            0,
-            -math.sin(t * math.pi) *
-                    goal.height *
-                    .065 *
-                    (1 - frame.keeperLanding) +
-                frame.keeperLanding * goal.height * .13);
+    final scene = PenaltySceneGeometry(size, goal);
+    // Boot/body contacts measured in the transparent sprite source images.
+    final readySole = readyRect.top + readyRect.height * (472 / 480);
+    final diveSole = diveRect.top + diveRect.height * (257 / 288);
+    final sole = ui.lerpDouble(readySole, diveSole, keeperDiveBlend)!;
+    final air = (frame.keeperPush * .17 + frame.keeperReach * .83) *
+        (1 - frame.keeperLanding);
+    final lift = goal.height *
+        (.09 + .29 * (1 - keeperTarget.dy)) *
+        air *
+        (.38 + .62 * (reach / .12).clamp(0.0, 1.0));
+    final raw = Offset(
+      goal.center.dx + dir * goal.width * t,
+      scene.keeperGround - sole - lift,
+    );
     keeperCenter = Offset(
         raw.dx
             .clamp(-localBounds.left, size.width - localBounds.right)
@@ -116,6 +123,8 @@ class PenaltyActorLayout {
             .clamp(-localBounds.top, size.height - localBounds.bottom)
             .toDouble());
     keeperBounds = localBounds.shift(keeperCenter);
+    keeperGround = Offset(keeperCenter.dx, scene.keeperGround);
+    keeperLift = lift / goal.height;
     mirrorKeeper = dir < 0;
   }
   Offset get kickFootPosition => kickPosition;
@@ -123,7 +132,8 @@ class PenaltyActorLayout {
   late final Offset kickPosition;
   late final double kickRotation;
   late final Rect playerRect, readyRect, diveRect, keeperBounds;
-  late final Offset keeperCenter;
+  late final Offset keeperCenter, keeperGround;
+  late final double keeperLift;
   late final double keeperRotation, keeperDiveBlend, runBlend, kickBlend;
   late final bool mirrorKeeper;
 }
@@ -202,19 +212,27 @@ class PenaltyActorPainter {
   }
 
   void paintKeeper(Canvas canvas, PenaltyActorLayout layout) {
+    // The shadow is on the turf, not on the moving, rotating sprite.
+    final shadowWidth = ui.lerpDouble(
+      layout.readyRect.width * .96,
+      layout.diveRect.width * .90,
+      layout.keeperDiveBlend,
+    )!;
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: layout.keeperGround + Offset(shadowWidth * .09, 1),
+        width: shadowWidth * (1 + layout.keeperLift),
+        height: layout.readyRect.height * (.14 + layout.keeperLift * .21),
+      ),
+      Paint()
+        ..color = Colors.black.withAlpha(
+          (165 - layout.keeperLift * 160).round(),
+        )
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
+    );
     canvas.save();
     canvas.translate(layout.keeperCenter.dx, layout.keeperCenter.dy);
     canvas.rotate(layout.keeperRotation);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(0, layout.readyRect.height * .53),
-        width: layout.diveRect.width * .7,
-        height: layout.readyRect.height * .1,
-      ),
-      Paint()
-        ..color = Colors.black.withAlpha(100)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-    );
     _pose(canvas, keeperReady, layout.readyRect, 1 - layout.keeperDiveBlend);
     if (layout.mirrorKeeper) canvas.scale(-1, 1);
     _pose(canvas, keeperDive, layout.diveRect, layout.keeperDiveBlend);

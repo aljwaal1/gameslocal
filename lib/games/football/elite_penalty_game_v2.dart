@@ -8,6 +8,7 @@ import '../../core/network/local_network_core.dart';
 import '../../core/network/network_message.dart';
 import 'penalty_actor_painter.dart';
 import 'penalty_arena_art.dart';
+import 'penalty_scene_geometry.dart';
 import 'penalty_motion_timeline.dart';
 import 'penalty_rules.dart';
 
@@ -176,12 +177,7 @@ class _ElitePenaltyGameState extends State<_ElitePenaltyGame>
     });
   }
 
-  Rect _goalRect(Size size) => Rect.fromLTRB(
-        size.width * .105,
-        size.height * .115,
-        size.width * .895,
-        size.height * .455,
-      );
+  Rect _goalRect(Size size) => PenaltySceneGeometry.goalFor(size);
 
   void _beginDrag(DragStartDetails details, Size size) {
     if (_lifecyclePaused ||

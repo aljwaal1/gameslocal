@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gameslocal/core/app_settings.dart';
 import 'package:gameslocal/games/football/penalty_actor_painter.dart';
+import 'package:gameslocal/games/football/penalty_scene_geometry.dart';
 import 'package:gameslocal/games/football/world_class_penalty_game_v2.dart';
 
 void main() {
@@ -183,8 +184,7 @@ void main() {
       }
       final hint = tester.getRect(find
           .byWidgetPredicate((w) => w.runtimeType.toString() == '_HintCard'));
-      final goal = Rect.fromLTRB(fieldRect.width * .15, fieldRect.height * .14,
-          fieldRect.width * .85, fieldRect.height * .43);
+      final goal = PenaltySceneGeometry.goalFor(fieldRect.size);
       for (final time in [0.0, .28, .34, .38, .58, .86, 1.0]) {
         game.phase = PenaltyPhase.flying;
         game.flight = time;

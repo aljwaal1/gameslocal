@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
+import 'penalty_scene_geometry.dart';
+
 /// The stadium is scenery, not part of input, actor motion, or goal geometry.
 class PenaltyArenaArt {
   ui.Picture? _picture;
@@ -115,12 +117,13 @@ class PenaltyArenaArt {
   void _paintTurf(Canvas canvas, Size size, Rect goal) {
     final w = size.width;
     final h = size.height;
-    final horizon = goal.bottom + h * .012;
+    final scene = PenaltySceneGeometry(size, goal);
+    final horizon = scene.pitchBack;
     final depth = h - horizon;
+    final goalDepth = (scene.goalLine - horizon) / depth;
     final surface = Rect.fromLTRB(0, horizon, w, h);
-    double y(double t) => horizon + depth * t;
-    double halfWidth(double t) => w * (.42 + .12 * t);
-    Offset point(double x, double t) => Offset(w * .5 + x * halfWidth(t), y(t));
+    Offset point(double x, double t) => scene.turf(x, t);
+    double y(double t) => point(0, t).dy;
     Path strip(double a, double b) => Path()
       ..moveTo(point(-1, a).dx, y(a))
       ..lineTo(point(1, a).dx, y(a))
@@ -135,14 +138,18 @@ class PenaltyArenaArt {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF102E2B), Color(0xFF195F44), Color(0xFF257958)],
+          colors: [Color(0xFF14372E), Color(0xFF287455), Color(0xFF369161)],
           stops: [0, .36, 1],
         ).createShader(surface),
     );
-    final marking = Paint()..color = const Color(0x137FE1A8);
-    for (var n = 0; n < 7; n += 2) {
-      final start = math.pow(n / 7, 1.72).toDouble();
-      final end = math.pow((n + 1) / 7, 1.72).toDouble();
+    // Narrower, quieter distant bands; wider cuts and stronger texture near
+    // the camera. Every band follows the same perspective as the touchlines.
+    final marking = Paint();
+    for (var n = 0; n < 9; n++) {
+      final start = math.pow(n / 9, 1.64).toDouble();
+      final end = math.pow((n + 1) / 9, 1.64).toDouble();
+      marking.color =
+          n.isEven ? const Color(0x247FE1A8) : const Color(0x14051F19);
       canvas.drawPath(strip(start, end), marking);
     }
     final grain = math.Random(61);
@@ -165,29 +172,29 @@ class PenaltyArenaArt {
     final line = Paint()
       ..style = PaintingStyle.stroke
       ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = 1.6
+      ..strokeWidth = 1.25
       ..color = const Color(0xAAE2FFE9);
     final outer = Path()
       ..moveTo(point(-.98, 1).dx, h)
-      ..lineTo(point(-.98, 0).dx, horizon)
-      ..lineTo(point(.98, 0).dx, horizon)
+      ..lineTo(point(-.98, goalDepth).dx, scene.goalLine)
+      ..lineTo(point(.98, goalDepth).dx, scene.goalLine)
       ..lineTo(point(.98, 1).dx, h);
     canvas.drawPath(outer, line);
     void box(double span, double far) {
       final leftEdge = point(-span, far);
       final rightEdge = point(span, far);
       final border = Path()
-        ..moveTo(point(-span, 0).dx, horizon)
+        ..moveTo(point(-span, goalDepth).dx, scene.goalLine)
         ..lineTo(leftEdge.dx, leftEdge.dy)
         ..lineTo(rightEdge.dx, rightEdge.dy)
-        ..lineTo(point(span, 0).dx, horizon);
+        ..lineTo(point(span, goalDepth).dx, scene.goalLine);
       canvas.drawPath(border, line);
     }
 
-    box(.76, .50);
-    box(.44, .22);
+    box(.77, .48);
+    box(.41, .18);
     final arc = Rect.fromCenter(
-      center: Offset(w * .5, y(.49)),
+      center: Offset(w * .5, y(.47)),
       width: w * .33,
       height: depth * .23,
     );
@@ -201,34 +208,44 @@ class PenaltyArenaArt {
   }
 
   void _paintGoal(Canvas canvas, Size size, Rect front) {
-    final unit = math.min(size.width, size.height);
-    final inset = unit * .025;
-    final back = Rect.fromLTRB(
-      front.left + inset,
-      front.top + inset * .7,
-      front.right - inset,
-      front.bottom + inset * .95,
-    );
+    final back = PenaltySceneGeometry(size, front).netBack;
     final dark = Paint()
       ..shader = const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Color(0xAA061C27), Color(0x42091F28), Color(0x6E032318)],
+        colors: [Color(0xC30A1B26), Color(0xD0113235), Color(0xEA0C2824)],
       ).createShader(front);
-    final side = Path()
+    canvas.drawRect(back, dark);
+    final roof = Path()
       ..moveTo(front.left, front.top)
       ..lineTo(front.right, front.top)
-      ..lineTo(front.right, front.bottom)
+      ..lineTo(back.right, back.top)
+      ..lineTo(back.left, back.top)
+      ..close();
+    canvas.drawPath(roof, Paint()..color = const Color(0xAA071B26));
+    for (final left in [true, false]) {
+      final x = left ? front.left : front.right;
+      final rear = left ? back.left : back.right;
+      final cheek = Path()
+        ..moveTo(x, front.top)
+        ..lineTo(rear, back.top)
+        ..lineTo(rear, back.bottom)
+        ..lineTo(x, front.bottom)
+        ..close();
+      canvas.drawPath(cheek, Paint()..color = const Color(0xA116363F));
+    }
+    final netFloor = Path()
+      ..moveTo(back.left, back.bottom)
       ..lineTo(back.right, back.bottom)
-      ..lineTo(back.left, back.bottom)
+      ..lineTo(front.right, front.bottom)
       ..lineTo(front.left, front.bottom)
       ..close();
-    canvas.drawPath(side, dark);
+    canvas.drawPath(netFloor, Paint()..color = const Color(0xCB0A2825));
     final mesh = Paint()
-      ..strokeWidth = .66
-      ..color = const Color(0x779CCBD1);
-    for (var col = 0; col <= 19; col++) {
-      final t = col / 19;
+      ..strokeWidth = .55
+      ..color = const Color(0x729CCBD1);
+    for (var col = 0; col <= 16; col++) {
+      final t = col / 16;
       final rearX = back.left + back.width * t;
       canvas.drawLine(
         Offset(rearX, back.top),
@@ -241,8 +258,8 @@ class PenaltyArenaArt {
         mesh,
       );
     }
-    for (var row = 0; row <= 13; row++) {
-      final t = row / 13;
+    for (var row = 0; row <= 8; row++) {
+      final t = row / 8;
       final y = back.top + back.height * t;
       canvas.drawLine(Offset(back.left, y), Offset(back.right, y), mesh);
       canvas.drawLine(
@@ -256,12 +273,19 @@ class PenaltyArenaArt {
         mesh,
       );
     }
+    canvas.drawRect(
+      back,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = .85
+        ..color = const Color(0x9988AEB8),
+    );
     final post = Path()
       ..moveTo(front.left, front.bottom)
       ..lineTo(front.left, front.top)
       ..lineTo(front.right, front.top)
       ..lineTo(front.right, front.bottom);
-    final thickness = (unit * .017).clamp(3.0, 8.0).toDouble();
+    final thickness = (front.width * .024).clamp(2.5, 7.0).toDouble();
     canvas.drawPath(
       post,
       Paint()

@@ -11,6 +11,7 @@ import 'penalty_rules.dart';
 import 'penalty_motion_timeline.dart';
 import 'penalty_actor_painter.dart';
 import 'penalty_arena_art.dart';
+import 'penalty_scene_geometry.dart';
 
 class ChampionsPenaltyGameScreen extends StatelessWidget {
   const ChampionsPenaltyGameScreen({super.key, this.networkCore});
@@ -948,7 +949,7 @@ class CinematicPenaltyGame extends FlameGame {
 }
 
 Rect _localGoalRect(double width, double height) =>
-    Rect.fromLTRB(width * .15, height * .14, width * .85, height * .43);
+    PenaltySceneGeometry.goalFor(Size(width, height));
 
 Color _shotPowerColor(double power) => power > .92
     ? const Color(0xFFFF8B80)

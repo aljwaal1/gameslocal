@@ -2,6 +2,7 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gameslocal/core/app_settings.dart';
+import 'package:gameslocal/games/football/penalty_scene_geometry.dart';
 import 'package:gameslocal/games/football/world_class_penalty_game_v2.dart';
 
 void main() {
@@ -30,12 +31,13 @@ void main() {
     final gesture = await tester.startGesture(
         arena.topLeft + Offset(arena.width * .5, arena.height * .805));
     await gesture.moveBy(const Offset(0, -25));
-    await gesture
-        .moveTo(arena.topLeft + Offset(arena.width * .34, arena.height * .20));
+    final goal = PenaltySceneGeometry.goalFor(arena.size);
+    await gesture.moveTo(arena.topLeft +
+        Offset(goal.left + goal.width * .27, goal.top + goal.height * .26));
     await tester.pump();
     expect(game.power, allOf(greaterThan(.68), lessThan(.92)));
-    expect(game.aim.dx, closeTo((.34 - .15) / .70, .004));
-    expect(game.aim.dy, closeTo((.20 - .14) / .29, .004));
+    expect(game.aim.dx, closeTo(.27, .004));
+    expect(game.aim.dy, closeTo(.26, .004));
     expect(find.text('قوة متوازنة'), findsOneWidget);
     final previewPower = game.power;
     await gesture.up();

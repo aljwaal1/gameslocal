@@ -4,9 +4,34 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gameslocal/games/football/penalty_actor_painter.dart';
 import 'package:gameslocal/games/football/penalty_arena_art.dart';
+import 'package:gameslocal/games/football/penalty_scene_geometry.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('rear net recedes, goal is under half the pitch, and turf widens', () {
+    for (final size in [
+      const Size(320, 640),
+      const Size(390, 844),
+      const Size(640, 320),
+      const Size(320, 180)
+    ]) {
+      final goal = PenaltySceneGeometry.goalFor(size);
+      final scene = PenaltySceneGeometry(size, goal);
+      final rear = scene.netBack;
+      final lineDepth =
+          (scene.goalLine - scene.pitchBack) / (size.height - scene.pitchBack);
+      final pitchWidth =
+          scene.turf(1, lineDepth).dx - scene.turf(-1, lineDepth).dx;
+      expect(goal.width, lessThan(pitchWidth / 2));
+      expect(goal.width / goal.height, closeTo(2.35, .001));
+      expect(rear.bottom, lessThan(goal.bottom));
+      expect(rear.left, greaterThan(goal.left));
+      expect(rear.right, lessThan(goal.right));
+      expect(scene.turf(1, 1).dx, greaterThan(scene.turf(1, lineDepth).dx));
+      expect(scene.keeperGround, greaterThan(goal.bottom));
+    }
+  });
 
   test(
     'center crop preserves the real stadium aspect ratio and safe bounds',
@@ -80,12 +105,7 @@ void main() {
         const Size(390, 844),
         const Size(640, 320),
       ]) {
-        final goal = Rect.fromLTRB(
-          size.width * .15,
-          size.height * .14,
-          size.width * .85,
-          size.height * .43,
-        );
+        final goal = PenaltySceneGeometry.goalFor(size);
         final recorder = ui.PictureRecorder();
         arena.paint(Canvas(recorder), size, goal, stadium: art.stadium);
         final scene = recorder.endRecording();
