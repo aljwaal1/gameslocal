@@ -7,6 +7,7 @@ import '../../core/audio_feedback.dart';
 import '../../core/network/local_network_core.dart';
 import '../../core/network/network_message.dart';
 import 'penalty_actor_painter.dart';
+import 'penalty_arena_art.dart';
 import 'penalty_motion_timeline.dart';
 import 'penalty_rules.dart';
 
@@ -65,7 +66,6 @@ class _ElitePenaltyGameState extends State<_ElitePenaltyGame>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   final math.Random _random = math.Random();
   late final AnimationController _shot;
-  late final AnimationController _stadium;
   StreamSubscription<NetworkMessage>? _networkSub;
 
   _Phase _phase = _Phase.ready;
@@ -97,6 +97,7 @@ class _ElitePenaltyGameState extends State<_ElitePenaltyGame>
     _Outcome outcome
   })? _pendingShot;
   PenaltyActorPainter? _actors;
+  final _arenaArt = PenaltyArenaArt();
   final List<_Outcome> _leftResults = <_Outcome>[];
   final List<_Outcome> _rightResults = <_Outcome>[];
   String _message = 'اسحب من الكرة إلى زاوية المرمى';
@@ -131,10 +132,6 @@ class _ElitePenaltyGameState extends State<_ElitePenaltyGame>
       duration: const Duration(milliseconds: 1650),
     );
     _shot.addListener(_onShotTick);
-    _stadium = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 6),
-    )..repeat();
     if (_network) {
       _networkSub = widget.networkCore!.messages.listen(_onNetwork);
     }
@@ -149,7 +146,7 @@ class _ElitePenaltyGameState extends State<_ElitePenaltyGame>
     _cancelShot();
     _networkSub?.cancel();
     _shot.dispose();
-    _stadium.dispose();
+    _arenaArt.dispose();
     super.dispose();
   }
 
@@ -801,13 +798,12 @@ class _ElitePenaltyGameState extends State<_ElitePenaltyGame>
                       }
                     },
                     child: AnimatedBuilder(
-                      animation:
-                          Listenable.merge(<Listenable>[_shot, _stadium]),
+                      animation: _shot,
                       builder: (context, _) => CustomPaint(
                         painter: _ElitePenaltyPainter(
                           actors: _actors,
+                          arenaArt: _arenaArt,
                           progress: _shot.value,
-                          ambient: _stadium.value,
                           aim: _aim,
                           keeper: _keeper,
                           power: _power,
@@ -922,8 +918,8 @@ class _ScoreBar extends StatelessWidget {
 class _ElitePenaltyPainter extends CustomPainter {
   const _ElitePenaltyPainter({
     required this.actors,
+    required this.arenaArt,
     required this.progress,
-    required this.ambient,
     required this.aim,
     required this.keeper,
     required this.power,
@@ -935,8 +931,8 @@ class _ElitePenaltyPainter extends CustomPainter {
   });
 
   final PenaltyActorPainter? actors;
+  final PenaltyArenaArt arenaArt;
   final double progress;
-  final double ambient;
   final Offset aim;
   final Offset keeper;
   final double power;
@@ -950,25 +946,9 @@ class _ElitePenaltyPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..isAntiAlias = true;
     final whole = Offset.zero & size;
-    paint.shader = const LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: <Color>[
-        Color(0xFF02050A),
-        Color(0xFF0A2030),
-        Color(0xFF0A6648),
-      ],
-      stops: <double>[0, .42, 1],
-    ).createShader(whole);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(whole, const Radius.circular(24)),
-      paint,
-    );
-    paint.shader = null;
-
-    _stadiumLights(canvas, size, paint);
-    _pitch(canvas, size, paint);
-    _goal(canvas, paint);
+    canvas.save();
+    canvas.clipRRect(RRect.fromRectAndRadius(whole, const Radius.circular(20)));
+    arenaArt.paint(canvas, size, goalRect, stadium: actors?.stadium);
 
     final target = Offset(
       goalRect.left + aim.dx * goalRect.width,
@@ -1011,6 +991,7 @@ class _ElitePenaltyPainter extends CustomPainter {
         progress >= PenaltyMotionTimeline.ballArrival) {
       _impact(canvas, target, paint);
     }
+    canvas.restore();
   }
 
   Offset _quadratic(Offset a, Offset b, Offset c, double t) {
@@ -1019,74 +1000,6 @@ class _ElitePenaltyPainter extends CustomPainter {
       u * u * a.dx + 2 * u * t * b.dx + t * t * c.dx,
       u * u * a.dy + 2 * u * t * b.dy + t * t * c.dy,
     );
-  }
-
-  void _stadiumLights(Canvas canvas, Size size, Paint paint) {
-    for (var i = 0; i < 70; i++) {
-      final x = (i * 53.0) % size.width;
-      final row = i % 5;
-      final y = 15 + row * 12.0;
-      final pulse = .45 + .45 * math.sin(ambient * math.pi * 2 + i * .73);
-      paint.color = Color.lerp(
-        const Color(0xFF7AD7FF),
-        const Color(0xFFFFE08A),
-        pulse,
-      )!;
-      canvas.drawCircle(Offset(x, y), 1.5 + pulse, paint);
-    }
-    paint.color = Colors.white.withOpacity(.06);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(size.width * .5, size.height * .25),
-        width: size.width * .9,
-        height: size.height * .28,
-      ),
-      paint,
-    );
-  }
-
-  void _pitch(Canvas canvas, Size size, Paint paint) {
-    final field = Path()
-      ..moveTo(size.width * .03, size.height)
-      ..lineTo(size.width * .97, size.height)
-      ..lineTo(size.width * .78, size.height * .43)
-      ..lineTo(size.width * .22, size.height * .43)
-      ..close();
-    paint.color = const Color(0xFF128354);
-    paint.style = PaintingStyle.fill;
-    canvas.drawPath(field, paint);
-    paint.style = PaintingStyle.stroke;
-    paint.strokeWidth = 2;
-    paint.color = Colors.white70;
-    canvas.drawPath(field, paint);
-  }
-
-  void _goal(Canvas canvas, Paint paint) {
-    paint.style = PaintingStyle.fill;
-    paint.color = const Color(0x99121B24);
-    canvas.drawRect(goalRect, paint);
-    paint.style = PaintingStyle.stroke;
-    paint.strokeWidth = 5.2;
-    paint.color = Colors.white;
-    canvas.drawRect(goalRect, paint);
-    paint.strokeWidth = .85;
-    paint.color = Colors.white30;
-    for (var i = 1; i < 12; i++) {
-      final x = goalRect.left + goalRect.width * i / 12;
-      canvas.drawLine(
-        Offset(x, goalRect.top),
-        Offset(x, goalRect.bottom),
-        paint,
-      );
-    }
-    for (var i = 1; i < 7; i++) {
-      final y = goalRect.top + goalRect.height * i / 7;
-      canvas.drawLine(
-        Offset(goalRect.left, y),
-        Offset(goalRect.right, y),
-        paint,
-      );
-    }
   }
 
   void _ball(

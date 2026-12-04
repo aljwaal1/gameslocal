@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'penalty_motion_timeline.dart';
@@ -45,8 +46,11 @@ class PenaltyActorLayout {
         Offset(-frame.followThrough * playerHeight * .12,
             frame.followThrough * playerHeight * .28);
     kickRotation = (.65 - frame.contact * .06) * (1 - frame.followThrough);
+    // The contact sprite is wider than the upright poses so the kicking leg
+    // stays extended without shrinking the player to fit a narrow canvas.
+    final kickWidth = playerHeight * .9;
     kickRect = Rect.fromLTWH(
-        -playerWidth * .94, -playerHeight * .54, playerWidth, playerHeight);
+        -kickWidth * .94, -playerHeight * .54, kickWidth, playerHeight);
     final kickCorners = [
       kickRect.topLeft,
       kickRect.topRight,
@@ -125,50 +129,76 @@ class PenaltyActorLayout {
 }
 
 class PenaltyActorPainter {
-  const PenaltyActorPainter(
-      {required this.keeperReady,
-      required this.keeperDive,
-      required this.playerReady,
-      required this.playerRun,
-      required this.playerKick});
+  const PenaltyActorPainter({
+    required this.keeperReady,
+    required this.keeperDive,
+    required this.playerReady,
+    required this.playerRun,
+    required this.playerKick,
+    this.stadium,
+  });
   final ui.Image keeperReady, keeperDive, playerReady, playerRun, playerKick;
 
-  static Future<PenaltyActorPainter> load() async {
+  final ui.Image? stadium;
+
+  // Images are immutable and shared across local replays and network rooms.
+  static PenaltyActorPainter? _ready;
+  static Future<PenaltyActorPainter>? _loading;
+  static Future<PenaltyActorPainter> load() {
+    final ready = _ready;
+    if (ready != null) return SynchronousFuture(ready);
+    return _loading ??= _load().then((art) {
+      _ready = art;
+      _loading = null;
+      return art;
+    }, onError: (Object error, StackTrace stack) {
+      _loading = null;
+      Error.throwWithStackTrace(error, stack);
+    });
+  }
+
+  static Future<PenaltyActorPainter> _load() async {
     Future<ui.Image> image(String path) async {
       final data = await rootBundle.load(path);
       final codec = await ui.instantiateImageCodec(
-          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
       final frame = await codec.getNextFrame();
       codec.dispose();
       return frame.image;
     }
 
     final images = await Future.wait([
-      image('assets/football/keeper_pro_v2.png'),
-      image('assets/football/keeper_dive_pro_v2.png'),
-      image('assets/football/player_ready_pro_v2.png'),
-      image('assets/football/player_run_pro_v2.png'),
-      image('assets/football/player_kick_pro_v2.png')
+      image('assets/football/penalty-keeper-ready-v3.webp'),
+      image('assets/football/penalty-keeper-dive-v3.webp'),
+      image('assets/football/penalty-player-ready-v3.webp'),
+      image('assets/football/penalty-player-run-v3.webp'),
+      image('assets/football/penalty-player-kick-v3.webp'),
+      image('assets/football/penalty-stadium-night-v3.webp'),
     ]);
     return PenaltyActorPainter(
-        keeperReady: images[0],
-        keeperDive: images[1],
-        playerReady: images[2],
-        playerRun: images[3],
-        playerKick: images[4]);
+      keeperReady: images[0],
+      keeperDive: images[1],
+      playerReady: images[2],
+      playerRun: images[3],
+      playerKick: images[4],
+      stadium: images[5],
+    );
   }
 
   void _pose(Canvas canvas, ui.Image image, Rect destination, double opacity) {
     if (opacity <= 0) return;
     canvas.drawImageRect(
-        image,
-        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-        destination,
-        Paint()
-          ..isAntiAlias = true
-          ..filterQuality = FilterQuality.high
-          ..color =
-              Colors.white.withAlpha((opacity.clamp(0.0, 1.0) * 255).round()));
+      image,
+      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      destination,
+      Paint()
+        ..isAntiAlias = true
+        ..filterQuality = FilterQuality.high
+        ..color = Colors.white.withAlpha(
+          (opacity.clamp(0.0, 1.0) * 255).round(),
+        ),
+    );
   }
 
   void paintKeeper(Canvas canvas, PenaltyActorLayout layout) {
@@ -176,13 +206,15 @@ class PenaltyActorPainter {
     canvas.translate(layout.keeperCenter.dx, layout.keeperCenter.dy);
     canvas.rotate(layout.keeperRotation);
     canvas.drawOval(
-        Rect.fromCenter(
-            center: Offset(0, layout.readyRect.height * .53),
-            width: layout.diveRect.width * .7,
-            height: layout.readyRect.height * .1),
-        Paint()
-          ..color = Colors.black.withAlpha(100)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
+      Rect.fromCenter(
+        center: Offset(0, layout.readyRect.height * .53),
+        width: layout.diveRect.width * .7,
+        height: layout.readyRect.height * .1,
+      ),
+      Paint()
+        ..color = Colors.black.withAlpha(100)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    );
     _pose(canvas, keeperReady, layout.readyRect, 1 - layout.keeperDiveBlend);
     if (layout.mirrorKeeper) canvas.scale(-1, 1);
     _pose(canvas, keeperDive, layout.diveRect, layout.keeperDiveBlend);
@@ -192,15 +224,21 @@ class PenaltyActorPainter {
   void paintPlayer(Canvas canvas, PenaltyActorLayout layout) {
     final rect = layout.playerRect;
     canvas.drawOval(
-        Rect.fromCenter(
-            center: Offset(rect.center.dx, rect.bottom + rect.height * .018),
-            width: rect.width * .82,
-            height: rect.height * .075),
-        Paint()
-          ..color = Colors.black.withAlpha(105)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
-    _pose(canvas, playerReady, rect,
-        1 - math.max(layout.runBlend, layout.kickBlend));
+      Rect.fromCenter(
+        center: Offset(rect.center.dx, rect.bottom + rect.height * .018),
+        width: rect.width * .82,
+        height: rect.height * .075,
+      ),
+      Paint()
+        ..color = Colors.black.withAlpha(105)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    );
+    _pose(
+      canvas,
+      playerReady,
+      rect,
+      1 - math.max(layout.runBlend, layout.kickBlend),
+    );
     _pose(canvas, playerRun, rect, layout.runBlend * (1 - layout.kickBlend));
     canvas.save();
     canvas.translate(layout.kickPosition.dx, layout.kickPosition.dy);

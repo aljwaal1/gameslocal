@@ -44,43 +44,8 @@ void main() {
       gameSource,
       contains('GameFeedback.goal(GameAudioTheme.football, _shotFeedback)'),
     );
-    expect(gameSource, contains('_drawSkyAndStadium'));
-    expect(gameSource, contains('_drawPitch'));
-    expect(gameSource, contains('_drawGoal'));
-    expect(gameSource, contains('_drawKeeper'));
-    expect(
-      gameSource,
-      contains("_loadAssetImage('assets/football/keeper_pro_v2.png')"),
-    );
-    expect(
-      gameSource,
-      contains("_loadAssetImage('assets/football/keeper_dive_pro_v2.png')"),
-    );
-    expect(
-      gameSource,
-      contains("_loadAssetImage('assets/football/player_ready_pro_v2.png')"),
-    );
-    expect(
-      gameSource,
-      contains("_loadAssetImage('assets/football/player_run_pro_v2.png')"),
-    );
-    expect(
-      gameSource,
-      contains("_loadAssetImage('assets/football/player_kick_pro_v2.png')"),
-    );
-    expect(
-        File('lib/games/football/penalty_actor_painter.dart')
-            .readAsStringSync(),
-        contains('canvas.drawImageRect'));
-    expect(File('assets/football/keeper_pro_v2.png').existsSync(), isTrue);
-    expect(
-      File('assets/football/keeper_dive_pro_v2.png').existsSync(),
-      isTrue,
-    );
-    expect(
-        File('assets/football/player_ready_pro_v2.png').existsSync(), isTrue);
-    expect(File('assets/football/player_run_pro_v2.png').existsSync(), isTrue);
-    expect(File('assets/football/player_kick_pro_v2.png').existsSync(), isTrue);
+    // The actual stadium, actor pixels and viewport contract are tested
+    // in penalty_arena_art_test.dart.
     expect(gameSource, contains('_drawPlayer'));
     expect(gameSource, contains('_drawBall'));
     expect(gameSource, contains('fit: StackFit.expand'));

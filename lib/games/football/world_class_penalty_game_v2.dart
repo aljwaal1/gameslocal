@@ -1,9 +1,7 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../core/app_settings.dart';
 import '../../core/audio_feedback.dart';
@@ -12,6 +10,7 @@ import 'elite_penalty_game_v2.dart' as legacy;
 import 'penalty_rules.dart';
 import 'penalty_motion_timeline.dart';
 import 'penalty_actor_painter.dart';
+import 'penalty_arena_art.dart';
 
 class ChampionsPenaltyGameScreen extends StatelessWidget {
   const ChampionsPenaltyGameScreen({super.key, this.networkCore});
@@ -446,11 +445,8 @@ class CinematicPenaltyGame extends FlameGame {
   final AppSettingsController settings = AppSettingsController.instance;
   final ValueNotifier<PenaltyHud> hud;
   final math.Random _random = math.Random();
-  ui.Image? _keeperReadyImage;
-  ui.Image? _keeperDiveImage;
-  ui.Image? _playerReadyImage;
-  ui.Image? _playerRunImage;
-  ui.Image? _playerKickImage;
+  PenaltyActorPainter? _actors;
+  final _arenaArt = PenaltyArenaArt();
 
   PenaltyPhase phase = PenaltyPhase.aiming;
   PenaltyOutcome outcome = PenaltyOutcome.goal;
@@ -513,6 +509,7 @@ class CinematicPenaltyGame extends FlameGame {
   void onRemove() {
     _removed = true;
     _shotFeedback?.cancel();
+    _arenaArt.dispose();
     super.onRemove();
   }
 
@@ -523,26 +520,7 @@ class CinematicPenaltyGame extends FlameGame {
   @override
   Future<void> onLoad() async {
     await super.onLoad();
-    _keeperReadyImage =
-        await _loadAssetImage('assets/football/keeper_pro_v2.png');
-    _keeperDiveImage =
-        await _loadAssetImage('assets/football/keeper_dive_pro_v2.png');
-    _playerReadyImage =
-        await _loadAssetImage('assets/football/player_ready_pro_v2.png');
-    _playerRunImage =
-        await _loadAssetImage('assets/football/player_run_pro_v2.png');
-    _playerKickImage =
-        await _loadAssetImage('assets/football/player_kick_pro_v2.png');
-  }
-
-  Future<ui.Image> _loadAssetImage(String path) async {
-    final data = await rootBundle.load(path);
-    final codec = await ui.instantiateImageCodec(
-      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-    );
-    final frame = await codec.getNextFrame();
-    codec.dispose();
-    return frame.image;
+    _actors = await PenaltyActorPainter.load();
   }
 
   void preview(Offset target, double newPower, double newCurve) {
@@ -808,189 +786,14 @@ class CinematicPenaltyGame extends FlameGame {
     final shake = outcome == PenaltyOutcome.post ? impact * 4.2 : impact * 1.3;
     canvas.save();
     canvas.translate(math.sin(resultClock * 52) * shake, 0);
-    _drawSkyAndStadium(canvas, w, h);
-    _drawPitch(canvas, w, h);
-    _drawGoal(canvas, w, h);
+    _arenaArt.paint(canvas, Size(w, h), _goalRect(w, h),
+        stadium: _actors?.stadium);
     _drawKeeper(canvas, w, h);
     _drawPlayer(canvas, w, h);
     _drawBall(canvas, w, h);
     _drawFx(canvas, w, h);
     canvas.restore();
     super.render(canvas);
-  }
-
-  void _drawSkyAndStadium(Canvas canvas, double w, double h) {
-    final sky = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: <Color>[
-          Color(0xFF02060B),
-          Color(0xFF071724),
-          Color(0xFF0B2530)
-        ],
-      ).createShader(Rect.fromLTWH(0, 0, w, h));
-    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), sky);
-
-    final stand = Path()
-      ..moveTo(0, h * .04)
-      ..quadraticBezierTo(w * .5, h * .23, w, h * .04)
-      ..lineTo(w, h * .35)
-      ..quadraticBezierTo(w * .5, h * .26, 0, h * .35)
-      ..close();
-    canvas.drawPath(stand, Paint()..color = const Color(0xFF050A10));
-
-    for (var row = 0; row < 8; row++) {
-      for (var col = 0; col < 30; col++) {
-        final x = (col + .5) / 30 * w;
-        final y = h * (.075 + row * .025) + math.sin(col * .9 + row) * 2;
-        final pulse = .5 + .5 * math.sin(ambient * 2.2 + col * .72 + row);
-        final c = Color.lerp(
-          const Color(0xFF0F5EA8),
-          championsMode ? const Color(0xFFFFD166) : const Color(0xFF7EE7FF),
-          pulse,
-        )!;
-        canvas.drawCircle(Offset(x, y), 1.1 + (row % 2) * .25,
-            Paint()..color = c.withAlpha(180));
-      }
-    }
-
-    final glow = Paint()
-      ..shader = RadialGradient(
-        colors: <Color>[
-          Colors.white.withAlpha(210),
-          const Color(0xFF6DD5FA).withAlpha(70),
-          Colors.transparent,
-        ],
-      ).createShader(
-          Rect.fromCircle(center: Offset(w * .5, h * .02), radius: w * .58));
-    canvas.drawRect(Rect.fromLTWH(0, 0, w, h * .34), glow);
-  }
-
-  void _drawPitch(Canvas canvas, double w, double h) {
-    final pitch = Path()
-      ..moveTo(w * .02, h)
-      ..lineTo(w * .98, h)
-      ..lineTo(w * .76, h * .43)
-      ..lineTo(w * .24, h * .43)
-      ..close();
-    final paint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: <Color>[
-          Color(0xFF126B44),
-          Color(0xFF0F9C5C),
-          Color(0xFF087044)
-        ],
-      ).createShader(Rect.fromLTWH(0, h * .43, w, h * .57));
-    canvas.drawPath(pitch, paint);
-
-    for (var i = 0; i < 9; i++) {
-      final t0 = i / 9;
-      final t1 = (i + .5) / 9;
-      final y0 = h * (.43 + .57 * t0);
-      final y1 = h * (.43 + .57 * t1);
-      final left0 = w * (.24 - .22 * t0);
-      final right0 = w * (.76 + .22 * t0);
-      final left1 = w * (.24 - .22 * t1);
-      final right1 = w * (.76 + .22 * t1);
-      final stripe = Path()
-        ..moveTo(left0, y0)
-        ..lineTo(right0, y0)
-        ..lineTo(right1, y1)
-        ..lineTo(left1, y1)
-        ..close();
-      canvas.drawPath(stripe, Paint()..color = const Color(0x0EFFFFFF));
-    }
-
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.7
-      ..color = Colors.white.withAlpha(165);
-    canvas.drawPath(pitch, line);
-    canvas.drawOval(
-      Rect.fromCenter(
-          center: Offset(w * .5, h * .78), width: w * .34, height: h * .12),
-      line,
-    );
-    canvas.drawCircle(Offset(w * .5, h * .79), 2.4,
-        Paint()..color = Colors.white.withAlpha(210));
-  }
-
-  void _drawGoal(Canvas canvas, double w, double h) {
-    final goal = _goalRect(w, h);
-    final depth = h * .055;
-    final rearTop = goal.top + depth;
-    final rearBottom = goal.bottom + depth * .74;
-    final bulge = phase == PenaltyPhase.result && outcome == PenaltyOutcome.goal
-        ? math.sin(math.min(1.0, resultClock * 3) * math.pi) * h * .018
-        : 0.0;
-
-    final net = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = .72
-      ..color = Colors.white.withAlpha(82);
-
-    final rear = Rect.fromLTRB(goal.left + w * .025, rearTop,
-        goal.right - w * .025, rearBottom + bulge);
-    for (var i = 0; i <= 12; i++) {
-      final xFront = goal.left + goal.width * i / 12;
-      final xRear = rear.left + rear.width * i / 12;
-      canvas.drawLine(Offset(xFront, goal.top), Offset(xRear, rear.top), net);
-      canvas.drawLine(Offset(xRear, rear.top), Offset(xRear, rear.bottom), net);
-    }
-    for (var i = 0; i <= 7; i++) {
-      final yFront = goal.top + goal.height * i / 7;
-      final yRear = rear.top + rear.height * i / 7;
-      canvas.drawLine(Offset(goal.left, yFront), Offset(rear.left, yRear), net);
-      canvas.drawLine(Offset(rear.left, yRear), Offset(rear.right, yRear), net);
-      canvas.drawLine(
-          Offset(rear.right, yRear), Offset(goal.right, yFront), net);
-    }
-
-    final shadow = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 10
-      ..color = Colors.black.withAlpha(70);
-    canvas.drawLine(Offset(goal.left + 4, goal.bottom + 7),
-        Offset(goal.left + 4, goal.top + 7), shadow);
-    canvas.drawLine(Offset(goal.left + 4, goal.top + 7),
-        Offset(goal.right + 4, goal.top + 7), shadow);
-    canvas.drawLine(Offset(goal.right + 4, goal.top + 7),
-        Offset(goal.right + 4, goal.bottom + 7), shadow);
-
-    final posts = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 7
-      ..shader = const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: <Color>[Colors.white, Color(0xFFBDEBFF), Colors.white],
-      ).createShader(goal);
-    final frame = Path()
-      ..moveTo(goal.left, goal.bottom)
-      ..lineTo(goal.left, goal.top)
-      ..lineTo(goal.right, goal.top)
-      ..lineTo(goal.right, goal.bottom);
-    canvas.drawPath(frame, posts);
-  }
-
-  PenaltyActorPainter? get _actors {
-    if (_keeperReadyImage == null ||
-        _keeperDiveImage == null ||
-        _playerReadyImage == null ||
-        _playerRunImage == null ||
-        _playerKickImage == null) {
-      return null;
-    }
-    return PenaltyActorPainter(
-        keeperReady: _keeperReadyImage!,
-        keeperDive: _keeperDiveImage!,
-        playerReady: _playerReadyImage!,
-        playerRun: _playerRunImage!,
-        playerKick: _playerKickImage!);
   }
 
   PenaltyActorLayout _actorLayout(double w, double h) => PenaltyActorLayout(
