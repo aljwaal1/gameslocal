@@ -180,7 +180,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
         puckVelocity: _pixels(current),
         paddlePosition: _pixels(paddle),
         paddleVelocity: _pixels(paddleSpeed),
-        combinedRadius: fieldSize.width * .108,
+        combinedRadius: HockeyPhysics.paddlePuckRadius(fieldSize),
         wasTouching: wasTouching);
     if (hit.struck) GameFeedback.capture(GameAudioTheme.hockey);
     return (
@@ -335,7 +335,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
     // Tapping can reposition a paddle in free space, but it must not teleport
     // into the puck and displace it through overlap correction.
     if (HockeyGeometry.pixelDelta(next, puck, fieldSize).distance <
-        fieldSize.width * .108) return;
+        HockeyPhysics.paddlePuckRadius(fieldSize)) return;
     if (lower) {
       bottom = next;
       bottomVelocity = Offset.zero;
@@ -374,7 +374,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
     final start = _pixels(from);
     final motion = _pixels(to - from);
     final puckPosition = _pixels(puck);
-    final radius = fieldSize.width * .108;
+    final radius = HockeyPhysics.paddlePuckRadius(fieldSize);
     final time = HockeyPhysics.paddleContactTime(
         start: start, motion: motion, puck: puckPosition, radius: radius);
     if (time == null) return;

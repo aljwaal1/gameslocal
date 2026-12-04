@@ -493,25 +493,27 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
                               tween: Tween<double>(begin: .5, end: playerX),
                               duration: const Duration(milliseconds: 190),
                               builder: (context, settlingX, child) =>
-                                  CustomPaint(
-                                key: const ValueKey('road-scene'),
-                                size: Size.infinite,
-                                painter: RoadScenePainter(
-                                  playerX: playerX,
-                                  opponentX: isNetworkGame ? remoteX : null,
-                                  traffic: cars
-                                      .map(
-                                        (c) => RoadTrafficVisual(
-                                          c.x,
-                                          c.y,
-                                          c.lane,
-                                        ),
-                                      )
-                                      .toList(),
-                                  weather:
-                                      RoadSceneWeather.values[weather.index],
-                                  travel: distance + tickCarry,
-                                  steer: (playerX - settlingX) * 1.5,
+                                  RepaintBoundary(
+                                child: CustomPaint(
+                                  key: const ValueKey('road-scene'),
+                                  size: Size.infinite,
+                                  painter: RoadScenePainter(
+                                    playerX: playerX,
+                                    opponentX: isNetworkGame ? remoteX : null,
+                                    traffic: cars
+                                        .map(
+                                          (c) => RoadTrafficVisual(
+                                            c.x,
+                                            c.y,
+                                            c.lane,
+                                          ),
+                                        )
+                                        .toList(),
+                                    weather:
+                                        RoadSceneWeather.values[weather.index],
+                                    travel: distance + tickCarry,
+                                    steer: (playerX - settlingX) * 1.5,
+                                  ),
                                 ),
                               ),
                             ),

@@ -42,6 +42,8 @@ class HockeyCollisionResult {
 class HockeyPhysics {
   const HockeyPhysics._();
 
+  static double paddlePuckRadius(Size field) => field.width * .108;
+
   static const maximumPuckSpeed = 900.0;
   static const restitution = .90;
   static const paddleNormalTransfer = .65;

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../core/app_settings.dart';
+import 'hockey_physics.dart';
 
 /// All motion limits are logical pixels per second (or per second squared).
 class HockeyBotProfile {
@@ -126,16 +127,18 @@ class HockeyBotController {
     var decisions = state.decisionCount;
     var remaining = state.timeUntilDecision - elapsed;
     if (remaining <= 1e-10) {
-      remaining = profile.reactionInterval;
+      // The first sample arms the timer. Later samples keep any overshoot so
+      // that a 34 ms frame does not turn every 90 ms reaction into 102 ms.
+      remaining = profile.reactionInterval +
+          (state.timeUntilDecision > 0 ? remaining : 0);
       decisions++;
       final speed = puckVelocity.distance;
-      final nearby = speed < 15 ||
-          (puckPosition - state.position).distance <=
-              profile.maxSpeed * profile.attackReachSeconds;
-      attacking = puckPosition.dy >= bounds.top &&
-          puckPosition.dy <= bounds.bottom &&
-          nearby &&
-          speed <= profile.attackSpeedLimit;
+      final contactRadius = HockeyPhysics.paddlePuckRadius(field);
+      final nearby = (puckPosition - state.position).distance <=
+          contactRadius + profile.maxSpeed * profile.attackReachSeconds;
+      final onBotSide =
+          puckPosition.dy >= bounds.top && puckPosition.dy <= bounds.bottom;
+      attacking = onBotSide && nearby && speed <= profile.attackSpeedLimit;
       if (puckPosition.dy > field.height * .64) {
         target = defense;
       } else {
@@ -152,8 +155,16 @@ class HockeyBotController {
         final x =
             _reflected(predicted, field.width * .042, field.width * .958) +
                 error;
-        // Stay behind the puck so an attack sends it towards the lower goal.
-        target = Offset(x, attacking ? puckPosition.dy - 12 : defense.dy);
+        // Stage behind an otherwise unreachable stationary puck without
+        // intruding into its contact radius. Only a reachable attack closes
+        // that distance and sends the puck towards the lower goal.
+        final approachStopped = onBotSide && speed < 15;
+        final y = attacking
+            ? puckPosition.dy - 12
+            : approachStopped
+                ? puckPosition.dy - contactRadius - 10
+                : defense.dy;
+        target = Offset(x, y);
       }
       target = Offset(target.dx.clamp(bounds.left, bounds.right),
           target.dy.clamp(bounds.top, bounds.bottom));

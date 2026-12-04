@@ -287,7 +287,13 @@ class PlaneScenePainter extends CustomPainter {
           rotation: obstacle.heading * math.pi / 2,
         );
       case PlaneObstacleKind.ship:
-        _paintShip(canvas, center, scale.width * .78);
+        // Both skins depict the same authoritative hazard. Keep its wire ID,
+        // collision center and rules unchanged across campaigns and peers.
+        if (scenery == PlaneStageScenery.canyon) {
+          _paintRock(canvas, center, scale.width * .92);
+        } else {
+          _paintShip(canvas, center, scale.width * .78);
+        }
       case PlaneObstacleKind.fuel:
         _paintFuel(canvas, center, scale.width * .70);
     }
@@ -371,6 +377,79 @@ class PlaneScenePainter extends CustomPainter {
       ..cubicTo(6, 1, 3, -1, 0, -6)
       ..close();
     canvas.drawPath(drop, dark);
+    canvas.restore();
+  }
+
+  void _paintRock(Canvas canvas, Offset center, double size) {
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.scale(size / 36);
+    final shadow = Paint()..color = const Color(0x881e1519);
+    canvas.drawOval(const Rect.fromLTWH(-17, -8, 39, 28), shadow);
+
+    final silhouette = Path()
+      ..moveTo(-19, 3)
+      ..quadraticBezierTo(-19, -1, -16, -5)
+      ..lineTo(-11, -13)
+      ..quadraticBezierTo(-9, -16, -5, -17)
+      ..lineTo(6, -18)
+      ..quadraticBezierTo(10, -18, 12, -14)
+      ..lineTo(18, -5)
+      ..quadraticBezierTo(21, 0, 19, 4)
+      ..lineTo(14, 12)
+      ..quadraticBezierTo(12, 16, 8, 16)
+      ..lineTo(-4, 17)
+      ..quadraticBezierTo(-9, 17, -12, 14)
+      ..lineTo(-17, 8)
+      ..quadraticBezierTo(-20, 6, -19, 3)
+      ..close();
+    final paint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xffc7b5a4), Color(0xff897f76), Color(0xff493d3d)],
+        stops: [0, .48, 1],
+      ).createShader(silhouette.getBounds());
+    canvas.drawPath(silhouette, paint);
+    paint.shader = null;
+
+    final topFacet = Path()
+      ..moveTo(-13, -5)
+      ..lineTo(-6, -14)
+      ..lineTo(6, -15)
+      ..lineTo(12, -6)
+      ..lineTo(1, -3)
+      ..lineTo(-6, 4)
+      ..close();
+    canvas.drawPath(topFacet, paint..color = const Color(0xffb5a597));
+    final sideFacet = Path()
+      ..moveTo(-6, 4)
+      ..lineTo(1, -3)
+      ..lineTo(12, -6)
+      ..lineTo(16, 1)
+      ..lineTo(10, 11)
+      ..lineTo(3, 13)
+      ..close();
+    canvas.drawPath(sideFacet, paint..color = const Color(0xff93867c));
+    canvas.drawPath(
+      Path()
+        ..moveTo(-15, 2)
+        ..lineTo(-7, 7)
+        ..lineTo(-5, 11)
+        ..lineTo(5, 14),
+      paint
+        ..color = const Color(0xff51403a)
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 1.4,
+    );
+    canvas.drawPath(
+      silhouette,
+      paint
+        ..color = const Color(0xffedc894)
+        ..strokeWidth = 2.0,
+    );
     canvas.restore();
   }
 

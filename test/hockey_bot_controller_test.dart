@@ -112,6 +112,55 @@ void main() {
     }
     expect((state.position - const Offset(180, 115.2)).distance, lessThan(1));
   });
+  test('slow frame sampling does not accumulate reaction delay', () {
+    final actualDecisions = <int>[];
+    for (final profile in profiles) {
+      final bot = HockeyBotController(profile);
+      var state = HockeyBotState.initial(const Offset(180, 115.2));
+      for (var frame = 0; frame < 91; frame++) {
+        state = bot.step(
+          state: state,
+          puckPosition: const Offset(320, 600),
+          puckVelocity: Offset.zero,
+          field: field,
+          dt: .034,
+        );
+      }
+      actualDecisions.add(state.decisionCount);
+    }
+    // The first sample decides immediately. The next 90 frames span 3.06 s:
+    // 12 Easy, 19 Normal and 34 Hard intervals, plus the first decision.
+    expect(actualDecisions, [13, 20, 35]);
+  });
+  test('a distant stationary puck is approached before it is attacked', () {
+    final bot = HockeyBotController(profiles.first);
+    const puck = Offset(180, 280);
+    var state = HockeyBotState.initial(const Offset(180, 115.2));
+
+    HockeyBotState tick(HockeyBotState previous) => bot.step(
+          state: previous,
+          puckPosition: puck,
+          puckVelocity: Offset.zero,
+          field: field,
+          dt: .016,
+        );
+
+    state = tick(state);
+    expect(state.attacking, isFalse);
+    expect(state.position.dy, greaterThan(115.2));
+    var attacked = false;
+    for (var i = 0; i < 180; i++) {
+      state = tick(state);
+      if (state.attacking) {
+        attacked = true;
+        break;
+      }
+    }
+    expect(attacked, isTrue);
+    // At 360 px wide, contact begins within 39 px of the center; Easy
+    // can cover at most another 75 px over its decision horizon.
+    expect((puck - state.position).distance, lessThan(114));
+  });
   test(
       'attack requires a slow puck inside the attacking half and intercepts moving shots only when reachable',
       () {

@@ -615,5 +615,24 @@ class RoadScenePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant RoadScenePainter old) => true;
+  bool shouldRepaint(covariant RoadScenePainter old) {
+    if (playerX != old.playerX ||
+        opponentX != old.opponentX ||
+        weather != old.weather ||
+        travel != old.travel ||
+        steer != old.steer ||
+        traffic.length != old.traffic.length) {
+      return true;
+    }
+    for (var index = 0; index < traffic.length; index++) {
+      final current = traffic[index];
+      final previous = old.traffic[index];
+      if (current.x != previous.x ||
+          current.y != previous.y ||
+          current.lane != previous.lane) {
+        return true;
+      }
+    }
+    return false;
+  }
 }
