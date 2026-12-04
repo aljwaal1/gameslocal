@@ -87,20 +87,34 @@ class _PenaltyShellState extends State<_PenaltyShell> {
       _game.onRemove();
       _game.hud.dispose();
       _game = CinematicPenaltyGame(championsMode: widget.championsMode);
-      _dragStart = null;
-      _dragNow = null;
+      _clearDrag();
     });
   }
 
   Offset _aimFromPoint(Offset point, Size size) {
-    final left = size.width * .15;
-    final right = size.width * .85;
-    final top = size.height * .12;
-    final bottom = size.height * .46;
+    final goal = _localGoalRect(size.width, size.height);
     return Offset(
-      ((point.dx - left) / (right - left)).clamp(.02, .98).toDouble(),
-      ((point.dy - top) / (bottom - top)).clamp(.03, .97).toDouble(),
+      ((point.dx - goal.left) / goal.width).clamp(.02, .98).toDouble(),
+      ((point.dy - goal.top) / goal.height).clamp(.03, .97).toDouble(),
     );
+  }
+
+  ({Offset aim, double power, double curve}) _swipeShot(Size size) {
+    final delta = _dragNow! - _dragStart!;
+    // A natural drag from the ball to a goal corner should land in the
+    // controllable band, rather than automatically taking an overpowered kick.
+    final length = (delta.distance / (size.height * .88)).clamp(0, 1);
+    return (
+      aim: _aimFromPoint(_dragNow!, size),
+      power: .52 + .48 * length,
+      curve: (delta.dx / size.width * 1.65).clamp(-.45, .45).toDouble(),
+    );
+  }
+
+  void _clearDrag() {
+    _dragStart = null;
+    _dragNow = null;
+    _dragEpoch = null;
   }
 
   @override
@@ -178,41 +192,29 @@ class _PenaltyShellState extends State<_PenaltyShell> {
                           return;
                         }
                         _dragNow = details.localPosition;
-                        final delta = _dragNow! - _dragStart!;
-                        final power =
-                            (.52 + delta.distance / (size.height * .38))
-                                .clamp(.52, 1.0)
-                                .toDouble();
-                        final curve = (delta.dx / size.width * 1.65)
-                            .clamp(-.45, .45)
-                            .toDouble();
-                        _game.preview(
-                            _aimFromPoint(_dragNow!, size), power, curve);
+                        final shot = _swipeShot(size);
+                        _game.preview(shot.aim, shot.power, shot.curve);
                       },
                       onPanEnd: (_) {
                         if (_dragStart == null ||
                             _dragNow == null ||
                             _dragEpoch != _game._inputEpoch ||
                             !_game.canShoot) {
-                          _dragStart = null;
-                          _dragNow = null;
+                          _clearDrag();
                           return;
                         }
-                        final delta = _dragNow! - _dragStart!;
-                        final power =
-                            (.52 + delta.distance / (size.height * .38))
-                                .clamp(.52, 1.0)
-                                .toDouble();
-                        final curve = (delta.dx / size.width * 1.65)
-                            .clamp(-.45, .45)
-                            .toDouble();
+                        // Use the last shown preview. The HUD may have
+                        // reflowed the field between this event and the drag.
                         _game.shoot(
-                          aim: _aimFromPoint(_dragNow!, size),
-                          power: power,
-                          curve: curve,
+                          aim: _game.aim,
+                          power: _game.power,
+                          curve: _game.curve,
                         );
-                        _dragStart = null;
-                        _dragNow = null;
+                        _clearDrag();
+                      },
+                      onPanCancel: () {
+                        _clearDrag();
+                        _game.cancelPreview();
                       },
                       onTapDown: (details) {
                         if (!_game.canDive) {
@@ -337,7 +339,9 @@ class _HintCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = hud.phase == PenaltyPhase.saving
         ? const Color(0xFFFFD166)
-        : const Color(0xFF66D9FF);
+        : hud.phase == PenaltyPhase.aiming && hud.previewActive
+            ? _shotPowerColor(hud.power)
+            : const Color(0xFF66D9FF);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
       decoration: BoxDecoration(
@@ -409,6 +413,7 @@ class PenaltyHud {
     required this.playerResults,
     required this.robotResults,
     required this.suddenDeath,
+    this.previewActive = false,
   });
 
   final PenaltyPhase phase;
@@ -419,6 +424,7 @@ class PenaltyHud {
   final List<PenaltyOutcome> playerResults;
   final List<PenaltyOutcome> robotResults;
   final bool suddenDeath;
+  final bool previewActive;
 }
 
 class CinematicPenaltyGame extends FlameGame {
@@ -469,6 +475,7 @@ class CinematicPenaltyGame extends FlameGame {
   bool _contactEmitted = false;
   bool _arrivalEmitted = false;
   bool _removed = false;
+  bool _previewActive = false;
   int _inputEpoch = 0;
   PenaltyMotionFrame get motion => const PenaltyMotionTimeline().frame(
       phase == PenaltyPhase.flying || phase == PenaltyPhase.result
@@ -476,6 +483,7 @@ class CinematicPenaltyGame extends FlameGame {
           : 0);
 
   void _beginShot() {
+    _previewActive = false;
     _shotFeedback?.cancel();
     _shotFeedback = GameFeedbackCancellation();
     _contactEmitted = false;
@@ -487,6 +495,7 @@ class CinematicPenaltyGame extends FlameGame {
   @override
   void pauseEngine() {
     _inputEpoch++;
+    cancelPreview();
     _shotFeedback?.cancel();
     if (!_removed && phase == PenaltyPhase.flying) {
       phase =
@@ -540,10 +549,25 @@ class CinematicPenaltyGame extends FlameGame {
     if (!canShoot) {
       return;
     }
+    _previewActive = true;
     aim = target;
     power = newPower;
     curve = newCurve;
-    _syncHud();
+    _syncHud(
+        message: newPower > .92
+            ? 'قوة زائدة · خفّف السحب'
+            : newPower >= .68
+                ? 'قوة متوازنة'
+                : 'مدّد السحب لتزيد القوة');
+  }
+
+  void cancelPreview() {
+    if (!_previewActive || _removed || phase != PenaltyPhase.aiming) return;
+    _previewActive = false;
+    aim = const Offset(.5, .28);
+    power = .62;
+    curve = 0;
+    _syncHud(message: 'اسحب من الكرة نحو زاوية المرمى');
   }
 
   void shoot(
@@ -765,11 +789,11 @@ class CinematicPenaltyGame extends FlameGame {
       playerResults: List<PenaltyOutcome>.unmodifiable(playerResults),
       robotResults: List<PenaltyOutcome>.unmodifiable(robotResults),
       suddenDeath: suddenDeath,
+      previewActive: _previewActive,
     );
   }
 
-  Rect _goalRect(double w, double h) =>
-      Rect.fromLTRB(w * .15, h * .14, w * .85, h * .43);
+  Rect _goalRect(double w, double h) => _localGoalRect(w, h);
 
   @override
   void render(Canvas canvas) {
@@ -1067,6 +1091,25 @@ class CinematicPenaltyGame extends FlameGame {
       final goal = _goalRect(w, h);
       final target = Offset(
           goal.left + aim.dx * goal.width, goal.top + aim.dy * goal.height);
+      if (_previewActive) {
+        final start = Offset(w * .5, h * .805);
+        final tint = _shotPowerColor(power);
+        final shadow = Paint()..color = const Color(0xA3051019);
+        final dot = Paint();
+        // Intent guide, not a promise of the final result: the keeper and
+        // existing accuracy model still decide what happens on release.
+        for (var i = 1; i <= 12; i++) {
+          final t = i / 13;
+          final bend = math.sin(t * math.pi);
+          final base = Offset.lerp(start, target, t)!;
+          final screen = Offset(base.dx + bend * curve * w * .14,
+              base.dy - bend * h * (.072 + power * .027));
+          final radius = 3.0 - t;
+          canvas.drawCircle(screen, radius + 1.1, shadow);
+          dot.color = tint.withAlpha((155 + 95 * t).round());
+          canvas.drawCircle(screen, radius, dot);
+        }
+      }
       final pulse = .5 + .5 * math.sin(ambient * 5);
       canvas.drawCircle(
         target,
@@ -1077,7 +1120,13 @@ class CinematicPenaltyGame extends FlameGame {
           ..color =
               const Color(0xFF6DD5FA).withAlpha((110 + pulse * 80).round()),
       );
-      canvas.drawCircle(target, 2.4, Paint()..color = const Color(0xFF9DEAFF));
+      canvas.drawCircle(
+        target,
+        2.4,
+        Paint()
+          ..color =
+              _previewActive ? _shotPowerColor(power) : const Color(0xFF9DEAFF),
+      );
     }
 
     if (phase == PenaltyPhase.result && outcome == PenaltyOutcome.goal) {
@@ -1094,3 +1143,12 @@ class CinematicPenaltyGame extends FlameGame {
     }
   }
 }
+
+Rect _localGoalRect(double width, double height) =>
+    Rect.fromLTRB(width * .15, height * .14, width * .85, height * .43);
+
+Color _shotPowerColor(double power) => power > .92
+    ? const Color(0xFFFF8B80)
+    : power >= .68
+        ? const Color(0xFF76ECD0)
+        : const Color(0xFF66D9FF);
