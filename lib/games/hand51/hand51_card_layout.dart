@@ -11,6 +11,10 @@ class Hand51CardLayout {
     this.textScale = 1,
   }) : assert(cardCount >= 0);
 
+  /// Keep the entire corner badge exposed even with the selected card border.
+  static const double cornerWidth = 42;
+  static const double cornerInset = 3;
+
   final int cardCount;
   final double viewportWidth;
   final double textScale;
@@ -19,7 +23,7 @@ class Hand51CardLayout {
   double get cardWidth => 76 * scale;
   double get cardHeight => 112 * scale;
   double get height => cardHeight + 18;
-  double get minimumHeader => 32 * scale;
+  double get minimumHeader => (cornerWidth + 6) * scale;
   double get _viewport =>
       viewportWidth.isFinite ? math.max(0, viewportWidth) : 0;
 
@@ -77,6 +81,8 @@ class Hand51HandView extends StatelessWidget {
     required this.onSelected,
     this.selectedIndices = const <int>{},
     this.controller,
+    this.semanticLabelFor,
+    this.enabled = true,
   });
 
   final int cardCount;
@@ -84,6 +90,8 @@ class Hand51HandView extends StatelessWidget {
   final ValueChanged<int> onSelected;
   final Set<int> selectedIndices;
   final ScrollController? controller;
+  final String Function(int index)? semanticLabelFor;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) =>
@@ -103,11 +111,14 @@ class Hand51HandView extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTapUp: (details) {
-                  final index = layout.indexAtPoint(details.localPosition,
-                      selectedIndices: selectedIndices);
-                  if (index != null) onSelected(index);
-                },
+                excludeFromSemantics: true,
+                onTapUp: enabled
+                    ? (details) {
+                        final index = layout.indexAtPoint(details.localPosition,
+                            selectedIndices: selectedIndices);
+                        if (index != null) onSelected(index);
+                      }
+                    : null,
                 child: SizedBox(
                   width: layout.contentWidth,
                   height: layout.height,
@@ -117,11 +128,16 @@ class Hand51HandView extends StatelessWidget {
                         Positioned.fromRect(
                           rect: layout.rectFor(i,
                               selected: selectedIndices.contains(i)),
-                          child: IgnorePointer(
-                            child: Semantics(
-                              selected: selectedIndices.contains(i),
-                              child: cardBuilder(context, i),
-                            ),
+                          child: Semantics(
+                            container: true,
+                            button: true,
+                            enabled: enabled,
+                            selected: selectedIndices.contains(i),
+                            label: semanticLabelFor?.call(i),
+                            excludeSemantics: semanticLabelFor != null,
+                            onTap: enabled ? () => onSelected(i) : null,
+                            child:
+                                IgnorePointer(child: cardBuilder(context, i)),
                           ),
                         ),
                     ],

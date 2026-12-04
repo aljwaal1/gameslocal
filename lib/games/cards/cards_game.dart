@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'card_suit_glyph.dart';
 import 'card_table_viewport.dart';
 
 import 'package:flutter/material.dart';
@@ -743,12 +744,11 @@ class PlayingCardView extends StatelessWidget {
                   color: mainColor,
                   height: 1)),
           const SizedBox(width: 2),
-          Text(card.suit,
-              style: TextStyle(
-                  fontSize: compact ? 11 : 12,
-                  fontWeight: FontWeight.w900,
-                  color: mainColor,
-                  height: 1)),
+          CardSuitGlyph(
+            suit: card.suit,
+            size: (compact ? 11 : 12) * scale,
+            color: mainColor,
+          ),
         ]);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 160),
@@ -787,13 +787,13 @@ class PlayingCardView extends StatelessWidget {
                       color: mainColor,
                       height: .95)),
               const SizedBox(height: 3),
-              Text(card.suit,
-                  key: const ValueKey('card-main-suit'),
-                  style: TextStyle(
-                      fontSize: suitSize,
-                      fontWeight: FontWeight.w900,
-                      color: mainColor,
-                      height: .95)),
+              CardSuitGlyph(
+                key: const ValueKey('card-main-suit'),
+                suit: card.suit,
+                size: suitSize * scale,
+                color: mainColor,
+                announce: true,
+              ),
               const SizedBox(height: 2),
               Text('${card.scoreValue}',
                   style: TextStyle(

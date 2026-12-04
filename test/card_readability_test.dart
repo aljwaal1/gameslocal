@@ -23,10 +23,11 @@ void main() {
           final identity =
               tester.widget<Text>(find.byKey(const ValueKey('card-main-rank')));
           final suit =
-              tester.widget<Text>(find.byKey(const ValueKey('card-main-suit')));
+              tester.getSize(find.byKey(const ValueKey('card-main-suit')));
           expect(identity.style!.fontSize,
               greaterThanOrEqualTo(compact ? 24 : 30));
-          expect(suit.style!.fontSize, greaterThanOrEqualTo(compact ? 24 : 32));
+          expect(suit.shortestSide,
+              greaterThanOrEqualTo((compact ? 24 : 32) * scale));
           expect(find.byKey(const ValueKey('card-top-corner')), findsOneWidget);
           expect(
               find.byKey(const ValueKey('card-bottom-corner')), findsOneWidget);
@@ -151,10 +152,14 @@ void main() {
     )));
     final origin =
         tester.getTopLeft(find.byKey(const ValueKey('hand51-viewport')));
-    await tester.tapAt(origin + const Offset(60, 12));
-    controller.jumpTo(400);
+    final layout =
+        Hand51CardLayout(cardCount: 20, viewportWidth: 320, textScale: 1.3);
+    final firstOverlap = layout.leftFor(1) + 5;
+    await tester.tapAt(origin + Offset(firstOverlap, 12));
+    final middleOverlap = layout.leftFor(11) + 5;
+    controller.jumpTo(middleOverlap - 160);
     await tester.pump();
-    await tester.tapAt(origin + const Offset(70, 12));
+    await tester.tapAt(origin + const Offset(160, 12));
     expect(selected, [0, 10]);
   });
 }

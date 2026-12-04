@@ -2,6 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../cards/card_suit_glyph.dart';
+import 'hand51_card_layout.dart';
+
 /// Readable indices on both exposed corners, including a distinct joker.
 class Hand51CardFace extends StatelessWidget {
   const Hand51CardFace({
@@ -27,26 +30,44 @@ class Hand51CardFace extends StatelessWidget {
         : suit == '♥' || suit == '♦'
             ? const Color(0xFFB01025)
             : const Color(0xFF111827);
-    final rankText = joker ? 'J★' : rank;
-    Widget corner() => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(rankText,
-                maxLines: 1,
-                style: TextStyle(
-                  color: ink,
-                  fontSize: compact ? 14 : 19,
-                  fontWeight: FontWeight.w900,
-                  height: 1,
-                )),
-            Text(joker ? '★' : suit,
-                style: TextStyle(
-                  color: ink,
-                  fontSize: compact ? 14 : 19,
-                  fontWeight: FontWeight.w900,
-                  height: 1,
-                )),
-          ],
+    final badge = joker
+        ? const Color(0xFFFFF6DD)
+        : suit == '♥' || suit == '♦'
+            ? const Color(0xFFFFEFF0)
+            : const Color(0xFFEDF2F9);
+    final rankText = joker ? 'J' : rank;
+    final glyphSuit = joker ? '★' : suit;
+    final cornerStyle = TextStyle(
+      color: ink,
+      fontSize: compact ? 14 : 20,
+      fontWeight: FontWeight.w900,
+      height: 1,
+    );
+
+    Widget cornerLabel(String label) => FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(label, maxLines: 1, style: cornerStyle),
+        );
+    Widget corner() => Container(
+          constraints: BoxConstraints(
+            maxWidth: (compact ? 30 : Hand51CardLayout.cornerWidth) * scale,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+          decoration: BoxDecoration(
+            color: badge,
+            borderRadius: BorderRadius.circular(5),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              cornerLabel(rankText),
+              CardSuitGlyph(
+                suit: glyphSuit,
+                size: (compact ? 14 : 20) * scale,
+                color: ink,
+              ),
+            ],
+          ),
         );
     return AnimatedContainer(
       duration: const Duration(milliseconds: 140),
@@ -66,27 +87,25 @@ class Hand51CardFace extends StatelessWidget {
         ],
       ),
       child: Stack(children: [
-        Positioned(top: 5, left: 5, child: corner()),
         Center(
-            child: joker
-                ? Column(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.auto_awesome,
-                        color: ink, size: (compact ? 21 : 31) * scale),
-                    Text('JOKER',
-                        style: TextStyle(
-                            color: ink,
-                            fontWeight: FontWeight.w900,
-                            fontSize: compact ? 8 : 10)),
-                  ])
-                : Text(suit,
-                    style: TextStyle(
-                        color: ink,
-                        fontSize: compact ? 26 : 38,
-                        fontWeight: FontWeight.w800))),
+          child: CardSuitGlyph(
+            key: const ValueKey('hand51-main-suit'),
+            suit: glyphSuit,
+            size: (compact ? 18 : 30) * scale,
+            color: ink,
+            announce: true,
+          ),
+        ),
         Positioned(
-            bottom: 5,
-            right: 5,
-            child: Transform.rotate(angle: math.pi, child: corner())),
+          top: Hand51CardLayout.cornerInset,
+          left: Hand51CardLayout.cornerInset,
+          child: corner(),
+        ),
+        Positioned(
+          bottom: Hand51CardLayout.cornerInset,
+          right: Hand51CardLayout.cornerInset,
+          child: Transform.rotate(angle: math.pi, child: corner()),
+        ),
       ]),
     );
   }

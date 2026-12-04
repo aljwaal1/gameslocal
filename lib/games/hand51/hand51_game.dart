@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'hand51_card_layout.dart';
 import 'hand51_card_face.dart';
+import '../cards/card_suit_glyph.dart';
 import '../cards/card_table_viewport.dart';
 import 'package:flutter/material.dart';
 import '../../core/app_settings.dart';
@@ -87,6 +88,13 @@ class _Hand51GameScreenState extends State<Hand51GameScreen> {
   }
 
   List<_C> get picks => me.where((c) => selected.contains(c.id)).toList();
+
+  String _handCardLabel(int index) {
+    final card = me[index];
+    if (card.joker) return 'الورقة ${index + 1}: جوكر';
+    return 'الورقة ${index + 1}: ${card.label}، '
+        '${CardSuitGlyph.suitName(card.suit)}';
+  }
 
   void _selectHandCard(int index) {
     if (!myTurn || !drew || finished || index < 0 || index >= me.length) return;
@@ -612,6 +620,8 @@ class _Hand51GameScreenState extends State<Hand51GameScreen> {
                     for (var i = 0; i < me.length; i++)
                       if (selected.contains(me[i].id)) i
                   },
+                  enabled: myTurn && drew && !finished,
+                  semanticLabelFor: _handCardLabel,
                   onSelected: _selectHandCard,
                   cardBuilder: (context, index) =>
                       card(me[index], picked: selected.contains(me[index].id)),
