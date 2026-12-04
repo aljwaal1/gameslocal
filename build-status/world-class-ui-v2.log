@@ -1,5 +1,5 @@
-COMMIT=69c678bcda09df6aa694a51e78b64416655a0c25
-RUN_ID=47395900064
+COMMIT=925317afe7504df49e00c7be9396f8de35dc843d
+RUN_ID=47401569304
 === CREATE ANDROID ===
 Recreating project ....
   .idea/libraries/Dart_SDK.xml (created)
@@ -71,7 +71,7 @@ Changed 4 dependencies!
 18 packages have newer versions incompatible with dependency constraints.
 Try `flutter pub outdated` for more information.
 === FORMAT ===
-Formatted 138 files (0 changed) in 0.35 seconds.
+Formatted 141 files (0 changed) in 0.41 seconds.
 === TEST ===
 
 ::group::✅ Passing tests
@@ -81,13 +81,13 @@ Formatted 138 files (0 changed) in 0.35 seconds.
 ✅ /home/runner/work/gameslocal/gameslocal/test/road_scene_geometry_test.dart: the road bends both ways while the contact line stays fixed
 ✅ /home/runner/work/gameslocal/gameslocal/test/road_scene_geometry_test.dart: invalid and offscreen inputs remain finite and bounded
 ✅ /home/runner/work/gameslocal/gameslocal/test/card_readability_test.dart: large card identities fit at text scale 1.0
-✅ /home/runner/work/gameslocal/gameslocal/test/card_readability_test.dart: four full cards remain in one touchable row at 320 and 1.0
 ✅ /home/runner/work/gameslocal/gameslocal/test/pregame_qr_all_browser_games_test.dart: shared QR lobby is large and non-scrollable
 ✅ /home/runner/work/gameslocal/gameslocal/test/pregame_qr_all_browser_games_test.dart: XO uses pregame QR lobby
 ✅ /home/runner/work/gameslocal/gameslocal/test/pregame_qr_all_browser_games_test.dart: checkers uses pregame QR lobby
 ✅ /home/runner/work/gameslocal/gameslocal/test/pregame_qr_all_browser_games_test.dart: both line games use the shared pregame QR lobby
 ✅ /home/runner/work/gameslocal/gameslocal/test/pregame_qr_all_browser_games_test.dart: name animal object uses pregame QR lobby
 ✅ /home/runner/work/gameslocal/gameslocal/test/pregame_qr_all_browser_games_test.dart: game room labels browser QR as a pregame action
+✅ /home/runner/work/gameslocal/gameslocal/test/card_readability_test.dart: four full cards remain in one touchable row at 320 and 1.0
 ✅ /home/runner/work/gameslocal/gameslocal/test/card_readability_test.dart: large card identities fit at text scale 1.3
 ✅ /home/runner/work/gameslocal/gameslocal/test/card_readability_test.dart: four full cards remain in one touchable row at 320 and 1.3
 ✅ /home/runner/work/gameslocal/gameslocal/test/card_readability_test.dart: 20 card geometry exposes readable headers and maps scrolled touch
@@ -100,8 +100,8 @@ Formatted 138 files (0 changed) in 0.35 seconds.
 ✅ /home/runner/work/gameslocal/gameslocal/test/cards_player_interaction_test.dart: a fresh Shadda game lets the player use all four positions at 320 and text scale 1.3
 ✅ /home/runner/work/gameslocal/gameslocal/test/cards_player_interaction_test.dart: both card games draw suit symbols independent of device fonts
 ✅ /home/runner/work/gameslocal/gameslocal/test/cards_player_interaction_test.dart: overlapped Hand 51 indices fit in their actually exposed strip
-✅ /home/runner/work/gameslocal/gameslocal/test/cards_player_interaction_test.dart: Hand 51 exposes the card action, then tracks real scrolled taps
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_aim_feel_test.dart: a normal ball-to-goal swipe tracks the goal without maxing power
+✅ /home/runner/work/gameslocal/gameslocal/test/cards_player_interaction_test.dart: Hand 51 exposes the card action, then tracks real scrolled taps
 ✅ /home/runner/work/gameslocal/gameslocal/test/professional_penalty_visual_contract_test.dart: penalty mode uses the cinematic arena and keeps LAN compatibility
 ✅ /home/runner/work/gameslocal/gameslocal/test/road_screen_behavior_test.dart: live field and HUD remain usable all weather at Size(320.0, 640.0) scale 1.3
 ✅ /home/runner/work/gameslocal/gameslocal/test/road_painter_behavior_test.dart: vector cars retain visible contact centers every weather Size(300.0, 480.0)
@@ -113,6 +113,7 @@ Formatted 138 files (0 changed) in 0.35 seconds.
 ✅ /home/runner/work/gameslocal/gameslocal/test/road_screen_behavior_test.dart: live host collision stops race at the unchanged contact plane
 ✅ /home/runner/work/gameslocal/gameslocal/test/road_screen_behavior_test.dart: host broadcasts original complete start state
 ✅ /home/runner/work/gameslocal/gameslocal/test/road_screen_behavior_test.dart: client start request and crash mapping retain wire semantics
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_arena_art_test.dart: rear net recedes, goal is under half the pitch, and turf widens
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_arena_art_test.dart: center crop preserves the real stadium aspect ratio and safe bounds
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_arena_art_test.dart: all five new poses decode with silhouettes and transparent corners
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_arena_art_test.dart: actual raster has a bright goal frame and clear green turf across sizes
@@ -142,12 +143,21 @@ Formatted 138 files (0 changed) in 0.35 seconds.
 ✅ /home/runner/work/gameslocal/gameslocal/test/hockey_field_layout_test.dart: actual hockey field contains complete paddles at Size(640.0, 320.0) and scale1.3
 ✅ /home/runner/work/gameslocal/gameslocal/test/hockey_screen_behavior_test.dart: friend mode resets bot state and both paddles remain controllable
 ✅ /home/runner/work/gameslocal/gameslocal/test/hockey_screen_behavior_test.dart: fifth goal still ends the match and resets bot lifetime
-✅ /home/runner/work/gameslocal/gameslocal/test/hockey_screen_behavior_test.dart: LAN host publishes the fifth goal with unchanged state payload keys
 ✅ /home/runner/work/gameslocal/gameslocal/test/app_settings_test.dart: loads saved gameplay preferences
 ✅ /home/runner/work/gameslocal/gameslocal/test/app_settings_test.dart: stores a separate robot level for each game
-✅ /home/runner/work/gameslocal/gameslocal/test/hockey_screen_behavior_test.dart: NetworkConnectionKind.local client preserves mirrored score and authoritative state
 ✅ /home/runner/work/gameslocal/gameslocal/test/app_settings_test.dart: clamps invalid saved indexes safely
+✅ /home/runner/work/gameslocal/gameslocal/test/hockey_screen_behavior_test.dart: LAN host publishes the fifth goal with unchanged state payload keys
+✅ /home/runner/work/gameslocal/gameslocal/test/hockey_screen_behavior_test.dart: NetworkConnectionKind.local client preserves mirrored score and authoritative state
 ✅ /home/runner/work/gameslocal/gameslocal/test/hockey_screen_behavior_test.dart: NetworkConnectionKind.internet client preserves mirrored score and authoritative state
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_scene_3d_test.dart: rendered scene clips 3D field lines and actors to its viewport
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_scene_3d_test.dart: 3D goal, ball, net and field retain one calibrated camera at Size(320.0, 420.0)
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_scene_3d_test.dart: ball holds through contact, moves toward the goal, and meets aim at Size(320.0, 420.0)
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_scene_3d_test.dart: 3D goal, ball, net and field retain one calibrated camera at Size(390.0, 620.0)
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_scene_3d_test.dart: ball holds through contact, moves toward the goal, and meets aim at Size(390.0, 620.0)
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_scene_3d_test.dart: 3D goal, ball, net and field retain one calibrated camera at Size(360.0, 256.0)
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_scene_3d_test.dart: ball holds through contact, moves toward the goal, and meets aim at Size(360.0, 256.0)
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_scene_3d_test.dart: 3D goal, ball, net and field retain one calibrated camera at Size(160.0, 160.0)
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_scene_3d_test.dart: ball holds through contact, moves toward the goal, and meets aim at Size(160.0, 160.0)
 ✅ /home/runner/work/gameslocal/gameslocal/test/domino_starting_player_test.dart: selects the player holding the highest double
 ✅ /home/runner/work/gameslocal/gameslocal/test/domino_starting_player_test.dart: falls back to the strongest tile when there are no doubles
 ✅ /home/runner/work/gameslocal/gameslocal/test/domino_starting_player_test.dart: rejects duplicate tiles even when their pip order is reversed
@@ -160,14 +170,14 @@ Formatted 138 files (0 changed) in 0.35 seconds.
 ✅ /home/runner/work/gameslocal/gameslocal/test/card_screen_layout_test.dart: cards fits Size(320.0, 640.0) at text scale 1.3
 ✅ /home/runner/work/gameslocal/gameslocal/test/card_screen_layout_test.dart: hand51 fits Size(320.0, 640.0) at text scale 1.3
 ✅ /home/runner/work/gameslocal/gameslocal/test/card_screen_layout_test.dart: cards fits Size(390.0, 844.0) at text scale 1.3
-✅ /home/runner/work/gameslocal/gameslocal/test/card_screen_layout_test.dart: hand51 fits Size(390.0, 844.0) at text scale 1.3
-✅ /home/runner/work/gameslocal/gameslocal/test/card_screen_layout_test.dart: cards fits Size(844.0, 390.0) at text scale 1.3
-✅ /home/runner/work/gameslocal/gameslocal/test/card_screen_layout_test.dart: hand51 fits Size(844.0, 390.0) at text scale 1.3
 ✅ /home/runner/work/gameslocal/gameslocal/test/plane_scene_geometry_test.dart: projected flight stays aligned with collision and touch at Size(320.0, 640.0)
 ✅ /home/runner/work/gameslocal/gameslocal/test/plane_scene_geometry_test.dart: projected flight stays aligned with collision and touch at Size(390.0, 844.0)
 ✅ /home/runner/work/gameslocal/gameslocal/test/plane_scene_geometry_test.dart: projected flight stays aligned with collision and touch at Size(640.0, 320.0)
 ✅ /home/runner/work/gameslocal/gameslocal/test/plane_scene_geometry_test.dart: invalid and far offscreen positions are finite and bounded
 ✅ /home/runner/work/gameslocal/gameslocal/test/plane_scene_geometry_test.dart: bank is symmetric, monotonic and capped for a large drag
+✅ /home/runner/work/gameslocal/gameslocal/test/card_screen_layout_test.dart: hand51 fits Size(390.0, 844.0) at text scale 1.3
+✅ /home/runner/work/gameslocal/gameslocal/test/card_screen_layout_test.dart: cards fits Size(844.0, 390.0) at text scale 1.3
+✅ /home/runner/work/gameslocal/gameslocal/test/card_screen_layout_test.dart: hand51 fits Size(844.0, 390.0) at text scale 1.3
 ✅ /home/runner/work/gameslocal/gameslocal/test/card_screen_layout_test.dart: long Hand51 meld stays inside its table at 320
 ✅ /home/runner/work/gameslocal/gameslocal/test/card_screen_layout_test.dart: all hand51 face identities are legible including joker
 ✅ /home/runner/work/gameslocal/gameslocal/test/hockey_collision_behavior_test.dart: stationary paddle returns 90 percent of normal speed without tangential gain
@@ -196,23 +206,26 @@ Formatted 138 files (0 changed) in 0.35 seconds.
 ✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: an exposed Jack and its entire last collection can be stolen
 ✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: a newer collection covers the previous Jack collection
 ✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: Sarraqa robot clears matching cards without a clearing bonus
+✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: a stopped hockey puck stays put without paddle contact
+✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: the lower paddle can reach a stationary puck near midfield
+✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: tapping directly on the hockey puck does not displace it
+✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: a fast paddle swipe strikes a puck crossed between touch events
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: host rejects an unsolicited remote shot for its own turn
+✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: hockey reset waits for contact and a shot keeps its pace
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: wrong-role future turn cannot block the one legitimate peer reply
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: disconnect is terminal across lifecycle resume and new incoming moves
-✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: a stopped hockey puck stays put without paddle contact
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: disconnect discards an already queued next shot
-✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: the lower paddle can reach a stationary puck near midfield
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: network pause discards old pointer; release before resume=false
-✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: tapping directly on the hockey puck does not displace it
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: network pause discards old pointer; release before resume=true
-✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: a fast paddle swipe strikes a puck crossed between touch events
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: malformed network shot is ignored without cast or paint exceptions {tx: 0.2}
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: malformed network shot is ignored without cast or paint exceptions {turn: 0.5}
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: malformed network shot is ignored without cast or paint exceptions {turn: 0}
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: malformed network shot is ignored without cast or paint exceptions {kx: 100}
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: malformed network shot is ignored without cast or paint exceptions {ky: -10}
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: malformed network shot is ignored without cast or paint exceptions {power: -1}
-✅ /home/runner/work/gameslocal/gameslocal/test/followup_gameplay_test.dart: hockey reset waits for contact and a shot keeps its pace
+✅ /home/runner/work/gameslocal/gameslocal/test/domino_blocked_result_test.dart: selects the player with the lowest remaining points
+✅ /home/runner/work/gameslocal/gameslocal/test/domino_blocked_result_test.dart: supports tied blocked-round winners
+✅ /home/runner/work/gameslocal/gameslocal/test/domino_blocked_result_test.dart: rejects a blocked result without players
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: malformed network shot is ignored without cast or paint exceptions {curve: 2}
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: malformed network shot is ignored without cast or paint exceptions {tx: NaN}
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: malformed network shot is ignored without cast or paint exceptions {ty: Infinity}
@@ -231,11 +244,12 @@ Formatted 138 files (0 changed) in 0.35 seconds.
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: valid producer boundary remains accepted {tx: -0.1165, ty: -0.0885, kx: 0.06, ky: 0.08, power: 1.0, curve: -1.0}
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: valid producer boundary remains accepted {tx: 1.1165, ty: 1.0685, kx: 0.94, ky: 0.88, power: 1.0, curve: 1.0}
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: valid producer boundary remains accepted {tx: 0.1, ty: 0.1, kx: 0.1, ky: 0.12, power: 0.42, curve: 0.0}
-✅ /home/runner/work/gameslocal/gameslocal/test/domino_blocked_result_test.dart: selects the player with the lowest remaining points
-✅ /home/runner/work/gameslocal/gameslocal/test/domino_blocked_result_test.dart: supports tied blocked-round winners
-✅ /home/runner/work/gameslocal/gameslocal/test/domino_blocked_result_test.dart: rejects a blocked result without players
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: premature peer turn cannot preempt the local opener
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: invalid queued packet cannot block the valid next peer turn
+✅ /home/runner/work/gameslocal/gameslocal/test/game_capabilities_test.dart: GameCapabilities all thirteen games declare honest modes and complete instructions
+✅ /home/runner/work/gameslocal/gameslocal/test/game_capabilities_test.dart: GameCapabilities hand 51 only advertises modes it really implements
+✅ /home/runner/work/gameslocal/gameslocal/test/game_capabilities_test.dart: GameCapabilities air hockey exposes all implemented multiplayer modes
+✅ /home/runner/work/gameslocal/gameslocal/test/game_capabilities_test.dart: GameCapabilities instructions reject empty objective and gesture
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: finished match rejects all further remote turns
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: elite keeper discards old suspended drag and accepts a fresh dive
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: paired short drag preserves the preceding edge aim on the wire
@@ -244,19 +258,17 @@ Formatted 138 files (0 changed) in 0.35 seconds.
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: paired peers preserve turn across pause, incoming-before-resume=false / NetworkConnectionKind.local
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: paired peers preserve turn across pause, incoming-before-resume=true / NetworkConnectionKind.local
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: paired peers preserve turn across pause, incoming-before-resume=false / NetworkConnectionKind.internet
-✅ /home/runner/work/gameslocal/gameslocal/test/game_capabilities_test.dart: GameCapabilities all thirteen games declare honest modes and complete instructions
-✅ /home/runner/work/gameslocal/gameslocal/test/game_capabilities_test.dart: GameCapabilities hand 51 only advertises modes it really implements
-✅ /home/runner/work/gameslocal/gameslocal/test/game_capabilities_test.dart: GameCapabilities air hockey exposes all implemented multiplayer modes
-✅ /home/runner/work/gameslocal/gameslocal/test/game_capabilities_test.dart: GameCapabilities instructions reject empty objective and gesture
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: paired peers preserve turn across pause, incoming-before-resume=true / NetworkConnectionKind.internet
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: NetworkConnectionKind.local local shot is sent at start with no early impact
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: NetworkConnectionKind.local received shot scores at arrival and reset cancels late work
+✅ /home/runner/work/gameslocal/gameslocal/test/plane_visual_capture_test.dart: live screen renders aircraft and low fuel together
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: NetworkConnectionKind.internet local shot is sent at start with no early impact
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_network_behavior_test.dart: NetworkConnectionKind.internet received shot scores at arrival and reset cancels late work
-✅ /home/runner/work/gameslocal/gameslocal/test/plane_visual_capture_test.dart: live screen renders aircraft and low fuel together
-✅ /home/runner/work/gameslocal/gameslocal/test/road_visual_capture_test.dart: integrated road raster stays readable all weather and required viewports
 ✅ /home/runner/work/gameslocal/gameslocal/test/hockey_physics_test.dart: pixel distance respects a tall field aspect ratio
 ✅ /home/runner/work/gameslocal/gameslocal/test/hockey_physics_test.dart: normalized offset preserves a pixel collision radius
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_actor_geometry_test.dart: keeper starts in front of the posts and lands on the pitch at Size(320.0, 640.0)
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_actor_geometry_test.dart: keeper starts in front of the posts and lands on the pitch at Size(390.0, 844.0)
+✅ /home/runner/work/gameslocal/gameslocal/test/penalty_actor_geometry_test.dart: keeper starts in front of the posts and lands on the pitch at Size(640.0, 320.0)
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_actor_geometry_test.dart: defensive actor projection bounds malformed keeper coordinates
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_actor_geometry_test.dart: the image boot reaches the stationary ball during the contact window
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_actor_geometry_test.dart: full player and keeper body remain inside Size(320.0, 640.0) at every phase
@@ -264,6 +276,7 @@ Formatted 138 files (0 changed) in 0.35 seconds.
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_actor_geometry_test.dart: full player and keeper body remain inside Size(640.0, 320.0) at every phase
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_actor_geometry_test.dart: full player and keeper body remain inside Size(844.0, 390.0) at every phase
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_actor_geometry_test.dart: full player and keeper body remain inside Size(320.0, 180.0) at every phase
+✅ /home/runner/work/gameslocal/gameslocal/test/road_visual_capture_test.dart: integrated road raster stays readable all weather and required viewports
 ✅ /home/runner/work/gameslocal/gameslocal/test/bot_gameplay_regression_test.dart: XO bot is allowed to place O on the bot turn
 ✅ /home/runner/work/gameslocal/gameslocal/test/bot_gameplay_regression_test.dart: line games provide an offline robot without changing line scoring
 ✅ /home/runner/work/gameslocal/gameslocal/test/bot_gameplay_regression_test.dart: Domino starts the bot when the bot owns the opening turn
@@ -350,7 +363,7 @@ Formatted 138 files (0 changed) in 0.35 seconds.
 ✅ /home/runner/work/gameslocal/gameslocal/test/penalty_shootout_contract_test.dart: penalty shootout keeps robot, LAN, and allowed-team contract
 ::endgroup::
 
-🎉 273 tests passed.
+🎉 286 tests passed.
 === ANALYZE ===
 Analyzing gameslocal...                                         
 
@@ -429,13 +442,20 @@ Analyzing gameslocal...
    info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/games/football/elite_penalty_game.dart:810:28 • deprecated_member_use
    info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/games/football/elite_penalty_game.dart:848:30 • deprecated_member_use
    info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/games/football/elite_penalty_game.dart:852:41 • deprecated_member_use
-   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/games/football/elite_penalty_game_v2.dart:4:1 • deprecated_member_use
-   info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/games/football/elite_penalty_game_v2.dart:973:34 • deprecated_member_use
-   info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/games/football/elite_penalty_game_v2.dart:1008:32 • deprecated_member_use
-   info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/games/football/elite_penalty_game_v2.dart:1065:34 • deprecated_member_use
-   info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/games/football/elite_penalty_game_v2.dart:1070:45 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/games/football/elite_penalty_game_v2.dart:5:1 • deprecated_member_use
+   info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/games/football/elite_penalty_game_v2.dart:1025:34 • deprecated_member_use
+   info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/games/football/elite_penalty_game_v2.dart:1030:45 • deprecated_member_use
    info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/games/football/penalty_actor_painter.dart:4:1 • deprecated_member_use
-   info • Statements in an if should be enclosed in a block. Try wrapping the statement in a block • lib/games/football/penalty_arena_art.dart:15:7 • curly_braces_in_flow_control_structures
+   info • Statements in an if should be enclosed in a block. Try wrapping the statement in a block • lib/games/football/penalty_arena_art.dart:17:7 • curly_braces_in_flow_control_structures
+   info • Statements in an if should be enclosed in a block. Try wrapping the statement in a block • lib/games/football/penalty_scene_3d.dart:319:9 • curly_braces_in_flow_control_structures
+   info • Statements in an if should be enclosed in a block. Try wrapping the statement in a block • lib/games/football/penalty_scene_3d.dart:328:9 • curly_braces_in_flow_control_structures
+   info • Statements in an if should be enclosed in a block. Try wrapping the statement in a block • lib/games/football/penalty_scene_3d.dart:330:9 • curly_braces_in_flow_control_structures
+   info • Statements in an if should be enclosed in a block. Try wrapping the statement in a block • lib/games/football/penalty_scene_3d.dart:333:9 • curly_braces_in_flow_control_structures
+   info • Statements in an if should be enclosed in a block. Try wrapping the statement in a block • lib/games/football/penalty_scene_3d.dart:335:9 • curly_braces_in_flow_control_structures
+   info • Statements in an if should be enclosed in a block. Try wrapping the statement in a block • lib/games/football/penalty_scene_3d.dart:337:9 • curly_braces_in_flow_control_structures
+   info • 'red' is deprecated and shouldn't be used. Use (*.r * 255.0).round().clamp(0, 255). Try replacing the use of the deprecated member with the replacement • lib/games/football/penalty_scene_3d.dart:535:39 • deprecated_member_use
+   info • 'green' is deprecated and shouldn't be used. Use (*.g * 255.0).round().clamp(0, 255). Try replacing the use of the deprecated member with the replacement • lib/games/football/penalty_scene_3d.dart:535:52 • deprecated_member_use
+   info • 'blue' is deprecated and shouldn't be used. Use (*.b * 255.0).round().clamp(0, 255). Try replacing the use of the deprecated member with the replacement • lib/games/football/penalty_scene_3d.dart:535:67 • deprecated_member_use
    info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/games/football/penalty_shootout_game.dart:4:1 • deprecated_member_use
    info • Statements in an if should be enclosed in a block. Try wrapping the statement in a block • lib/games/football/penalty_shootout_game.dart:139:7 • curly_braces_in_flow_control_structures
    info • Statements in an if should be enclosed in a block. Try wrapping the statement in a block • lib/games/football/penalty_shootout_game.dart:275:7 • curly_braces_in_flow_control_structures
@@ -490,7 +510,7 @@ warning • The value of the field '_power' isn't used. Try removing the field, 
    info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/games/football/stable_penalty_scene.dart:864:32 • deprecated_member_use
    info • 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement • lib/games/football/stable_penalty_scene.dart:873:43 • deprecated_member_use
    info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/games/football/world_class_penalty_game.dart:4:1 • deprecated_member_use
-   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/games/football/world_class_penalty_game_v2.dart:4:1 • deprecated_member_use
+   info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/games/football/world_class_penalty_game_v2.dart:5:1 • deprecated_member_use
    info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • lib/games/fuel_plane/fuel_plane_game.dart:4:1 • deprecated_member_use
    info • Statements in an if should be enclosed in a block. Try wrapping the statement in a block • lib/games/fuel_plane/fuel_plane_game.dart:125:7 • curly_braces_in_flow_control_structures
    info • Statements in an if should be enclosed in a block. Try wrapping the statement in a block • lib/games/fuel_plane/fuel_plane_game.dart:356:11 • curly_braces_in_flow_control_structures
@@ -571,7 +591,7 @@ warning • The value of the field '_power' isn't used. Try removing the field, 
    info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • test/road_screen_behavior_test.dart:2:1 • deprecated_member_use
    info • 'package:flutter/material.dart' is deprecated and shouldn't be used. Use package:material_ui/material_ui.dart instead. This feature was deprecated after v3.47.0-0.0.pre. Try replacing the use of the deprecated member with the replacement • test/road_visual_capture_test.dart:3:1 • deprecated_member_use
 
-216 issues found. (ran in 7.2s)
+223 issues found. (ran in 6.8s)
 === BUILD APK ===
 Using production relay URL compiled into the app.
 Running Gradle task 'assembleRelease'...                        
@@ -676,8 +696,8 @@ Preparing "Install CMake 3.22.1 v.3.22.1".
 Installing CMake 3.22.1 in /usr/local/lib/android/sdk/cmake/3.22.1
 "Install CMake 3.22.1 v.3.22.1" complete.
 "Install CMake 3.22.1 v.3.22.1" finished.
-Running Gradle task 'assembleRelease'...                          238.7s
-✓ Built build/app/outputs/flutter-apk/app-release.apk (58.3MB)
+Running Gradle task 'assembleRelease'...                          264.6s
+✓ Built build/app/outputs/flutter-apk/app-release.apk (58.4MB)
 CREATE_CODE=0
 MANIFEST_CODE=0
 PUB_CODE=0
