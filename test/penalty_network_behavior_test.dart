@@ -485,10 +485,10 @@ void main() {
       return (await tester.runAsync(() async {
         final recorder = ui.PictureRecorder();
         final canvas = Canvas(recorder);
-        canvas.translate(-size.width * .5 + 4, -size.height * .80 + 4);
+        canvas.translate(-size.width * .5 + 1, -size.height * .805 + 1);
         painter.paint(canvas, size);
         final picture = recorder.endRecording();
-        final image = await picture.toImage(8, 8);
+        final image = await picture.toImage(2, 2);
         final bytes = await image.toByteData();
         image.dispose();
         picture.dispose();

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
@@ -9,8 +10,7 @@ import '../../core/network/local_network_core.dart';
 import 'elite_penalty_game_v2.dart' as legacy;
 import 'penalty_rules.dart';
 import 'penalty_motion_timeline.dart';
-import 'penalty_actor_painter.dart';
-import 'penalty_arena_art.dart';
+import 'penalty_scene_3d.dart';
 import 'penalty_scene_geometry.dart';
 
 class ChampionsPenaltyGameScreen extends StatelessWidget {
@@ -446,8 +446,8 @@ class CinematicPenaltyGame extends FlameGame {
   final AppSettingsController settings = AppSettingsController.instance;
   final ValueNotifier<PenaltyHud> hud;
   final math.Random _random = math.Random();
-  PenaltyActorPainter? _actors;
-  final _arenaArt = PenaltyArenaArt();
+  ui.Image? _stadium;
+  final _scene = PenaltyScene3D();
 
   PenaltyPhase phase = PenaltyPhase.aiming;
   PenaltyOutcome outcome = PenaltyOutcome.goal;
@@ -510,7 +510,7 @@ class CinematicPenaltyGame extends FlameGame {
   void onRemove() {
     _removed = true;
     _shotFeedback?.cancel();
-    _arenaArt.dispose();
+    _scene.dispose();
     super.onRemove();
   }
 
@@ -521,7 +521,7 @@ class CinematicPenaltyGame extends FlameGame {
   @override
   Future<void> onLoad() async {
     await super.onLoad();
-    _actors = await PenaltyActorPainter.load();
+    _stadium = await PenaltyScene3D.loadStadium();
   }
 
   void preview(Offset target, double newPower, double newCurve) {
@@ -772,8 +772,6 @@ class CinematicPenaltyGame extends FlameGame {
     );
   }
 
-  Rect _goalRect(double w, double h) => _localGoalRect(w, h);
-
   @override
   void render(Canvas canvas) {
     final w = size.x;
@@ -787,116 +785,36 @@ class CinematicPenaltyGame extends FlameGame {
     final shake = outcome == PenaltyOutcome.post ? impact * 4.2 : impact * 1.3;
     canvas.save();
     canvas.translate(math.sin(resultClock * 52) * shake, 0);
-    _arenaArt.paint(canvas, Size(w, h), _goalRect(w, h),
-        stadium: _actors?.stadium);
-    _drawKeeper(canvas, w, h);
-    _drawPlayer(canvas, w, h);
-    _drawBall(canvas, w, h);
+    _scene.paint(
+      canvas,
+      Size(w, h),
+      motion,
+      aim: actualAim,
+      keeperAim: keeperTarget,
+      power: power,
+      curve: curve,
+      stadium: _stadium,
+    );
     _drawFx(canvas, w, h);
     canvas.restore();
     super.render(canvas);
   }
 
-  PenaltyActorLayout _actorLayout(double w, double h) => PenaltyActorLayout(
-      size: Size(w, h),
-      goal: _goalRect(w, h),
-      keeperTarget: keeperTarget,
-      frame: motion);
-
-  void _drawKeeper(Canvas canvas, double w, double h) =>
-      _actors?.paintKeeper(canvas, _actorLayout(w, h));
-
-  void _drawPlayer(Canvas canvas, double w, double h) =>
-      _actors?.paintPlayer(canvas, _actorLayout(w, h));
-
-  void _drawBall(Canvas canvas, double w, double h) {
-    final start = Offset(w * .5, h * .805);
-    final goal = _goalRect(w, h);
-    final target = Offset(goal.left + actualAim.dx * goal.width,
-        goal.top + actualAim.dy * goal.height);
-    final t = motion.ballFlight;
-
-    Offset ballPosition(double travel) {
-      final bend = math.sin(travel * math.pi);
-      final base = Offset.lerp(start, target, travel)!;
-      return Offset(
-        base.dx + bend * curve * w * .14,
-        base.dy - bend * h * (.072 + power * .027),
-      );
-    }
-
-    final pos = ballPosition(t);
-    final radius = math.min(w * (.041 - t * .025), h * .045);
-
-    if (t > .03) {
-      for (var i = 1; i <= 5; i++) {
-        final tt = (t - i * .035).clamp(0.0, 1.0);
-        final trailPos = ballPosition(tt);
-        canvas.drawCircle(
-          trailPos,
-          radius * (.76 - i * .08),
-          Paint()
-            ..color = Colors.white.withAlpha(42 - i * 6)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2),
-        );
-      }
-    }
-
-    canvas.drawOval(
-      Rect.fromCenter(
-          center: Offset(pos.dx + radius * .35, pos.dy + radius * 1.05),
-          width: radius * 2.0,
-          height: radius * .65),
-      Paint()..color = Colors.black.withAlpha(90),
-    );
-
-    final sphere = Paint()
-      ..shader = RadialGradient(
-        center: const Alignment(-.35, -.45),
-        radius: .95,
-        colors: const <Color>[
-          Colors.white,
-          Color(0xFFE6EDF3),
-          Color(0xFF9AA7B3)
-        ],
-      ).createShader(Rect.fromCircle(center: pos, radius: radius));
-    canvas.drawCircle(pos, radius, sphere);
-
-    canvas.save();
-    canvas.translate(pos.dx, pos.dy);
-    canvas.rotate(t * 18.1);
-    final patch = Paint()..color = const Color(0xFF17212B);
-    canvas.drawCircle(Offset(0, -radius * .15), radius * .24, patch);
-    for (var i = 0; i < 5; i++) {
-      final a = i * math.pi * 2 / 5;
-      canvas.drawCircle(
-          Offset(math.cos(a) * radius * .58, math.sin(a) * radius * .58),
-          radius * .13,
-          patch);
-    }
-    canvas.restore();
-
-    if (canShoot) {
-      final pulse = .5 + .5 * math.sin(ambient * 4.5);
-      canvas.drawCircle(
-        pos,
-        radius * (1.65 + pulse * .22),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color =
-              const Color(0xFF6DD5FA).withAlpha((80 + pulse * 80).round()),
-      );
-    }
-  }
-
   void _drawFx(Canvas canvas, double w, double h) {
     if (phase == PenaltyPhase.aiming) {
-      final goal = _goalRect(w, h);
+      final camera = PenaltyCamera3D(Size(w, h));
+      final ball = camera.project(PenaltyCamera3D.ballSpot);
+      canvas.drawCircle(
+          ball,
+          11,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..color = const Color(0xA077DBFA));
+      final goal = camera.goal;
       final target = Offset(
           goal.left + aim.dx * goal.width, goal.top + aim.dy * goal.height);
       if (_previewActive) {
-        final start = Offset(w * .5, h * .805);
         final tint = _shotPowerColor(power);
         final shadow = Paint()..color = const Color(0xA3051019);
         final dot = Paint();
@@ -904,10 +822,7 @@ class CinematicPenaltyGame extends FlameGame {
         // existing accuracy model still decide what happens on release.
         for (var i = 1; i <= 12; i++) {
           final t = i / 13;
-          final bend = math.sin(t * math.pi);
-          final base = Offset.lerp(start, target, t)!;
-          final screen = Offset(base.dx + bend * curve * w * .14,
-              base.dy - bend * h * (.072 + power * .027));
+          final screen = camera.project(camera.ball(t, aim, power, curve));
           final radius = 3.0 - t;
           canvas.drawCircle(screen, radius + 1.1, shadow);
           dot.color = tint.withAlpha((155 + 95 * t).round());

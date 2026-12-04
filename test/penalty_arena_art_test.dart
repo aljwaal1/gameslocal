@@ -24,7 +24,7 @@ void main() {
       final pitchWidth =
           scene.turf(1, lineDepth).dx - scene.turf(-1, lineDepth).dx;
       expect(goal.width, lessThan(pitchWidth / 2));
-      expect(goal.width / goal.height, closeTo(2.35, .001));
+      expect(goal.width / goal.height, closeTo(3, .001));
       expect(rear.bottom, lessThan(goal.bottom));
       expect(rear.left, greaterThan(goal.left));
       expect(rear.right, lessThan(goal.right));

@@ -46,8 +46,7 @@ void main() {
     );
     // The actual stadium, actor pixels and viewport contract are tested
     // in penalty_arena_art_test.dart.
-    expect(gameSource, contains('_drawPlayer'));
-    expect(gameSource, contains('_drawBall'));
+    expect(gameSource, contains('PenaltyScene3D'));
     expect(gameSource, contains('fit: StackFit.expand'));
 
     // Keep the compatibility scene contract protected as well because the LAN

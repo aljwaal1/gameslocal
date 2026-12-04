@@ -11,7 +11,7 @@ class PenaltySceneGeometry {
 
   static Rect goalFor(Size size) {
     final width = math.min(size.width * .46, size.height * .86);
-    final height = width / 2.35;
+    final height = width / 3;
     return Rect.fromLTWH(
       (size.width - width) / 2,
       size.height * .39 - height,
