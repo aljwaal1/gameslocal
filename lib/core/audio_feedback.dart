@@ -268,6 +268,10 @@ class GameFeedback {
   }
 
   static Uint8List _buildWav(GameSound sound, GameAudioTheme theme) {
+    if (theme == GameAudioTheme.football) {
+      final foley = _footballWav(sound);
+      if (foley != null) return foley;
+    }
     const sampleRate = 44100;
     final baseDuration = switch (sound) {
       GameSound.uiTap => .060,
@@ -596,6 +600,122 @@ class GameFeedback {
     }
 
     return _encodeWav(pcm, sampleRate);
+  }
+
+  // Original Foley synthesis: no recorded clips or third-party assets. Modal
+  // resonators model the shell and the frame; filtered noise supplies the
+  // contact texture, moving air, and the distant stand response.
+  static Uint8List? _footballWav(GameSound sound) {
+    final duration = switch (sound) {
+      GameSound.kick => .156,
+      GameSound.save => .24,
+      GameSound.post => .46,
+      GameSound.goal => .84,
+      GameSound.error => .34,
+      GameSound.win => .76,
+      GameSound.lose => .52,
+      _ => null,
+    };
+    if (duration == null) return null;
+    const rate = 44100;
+    const tau = 2 * math.pi;
+    final random = math.Random(94947 + sound.index * 4591);
+    final pcm = Int16List((rate * duration).round());
+    double onePole(double hz) => 1 - math.exp(-tau * hz / rate);
+    final lowCoefficient = onePole(310);
+    final midCoefficient = onePole(980);
+    final highCoefficient = onePole(3850);
+    final crowdLowCoefficient = onePole(420);
+    final crowdHighCoefficient = onePole(1880);
+    var low = 0.0, mid = 0.0, high = 0.0;
+    var crowdLow = 0.0, crowdHigh = 0.0;
+
+    double ring(double t, double hz, double decay, [double phase = 0]) =>
+        math.sin(tau * hz * t + phase) * math.exp(-t / decay);
+    double decay(double t, double attack, double tail) {
+      if (t <= 0) return 0;
+      return (1 - math.exp(-t / attack)) * math.exp(-t / tail);
+    }
+
+    double bump(double t, double center, double width) {
+      final x = (t - center) / width;
+      return math.exp(-x * x);
+    }
+
+    for (var i = 0; i < pcm.length; i++) {
+      final t = i / rate;
+      final white = random.nextDouble() * 2 - 1;
+      low += lowCoefficient * (white - low);
+      mid += midCoefficient * (white - mid);
+      high += highCoefficient * (white - high);
+      final grit = high - mid;
+      final soft = mid - low;
+      var crowd = 0.0;
+      if (sound == GameSound.goal ||
+          sound == GameSound.win ||
+          sound == GameSound.lose) {
+        final background = random.nextDouble() * 2 - 1;
+        crowdLow += crowdLowCoefficient * (background - crowdLow);
+        crowdHigh += crowdHighCoefficient * (background - crowdHigh);
+        // Uneven independent swells, not a pitched victory jingle.
+        final modulation = 1 +
+            .13 * math.sin(tau * 6.7 * t) +
+            .09 * math.cos(tau * 13.9 * t + .8);
+        crowd = ((crowdHigh - crowdLow) * 1.65 + crowdLow * .59) * modulation;
+      }
+      final value = switch (sound) {
+        // The ball compresses on contact. Its upper resonant mode translates
+        // on a phone speaker where the very lowest mode is hard to hear.
+        GameSound.kick => .67 * ring(t, 138, .023) +
+            .40 * ring(t, 336, .034, .9) +
+            .12 * ring(t, 559, .018, 2.4) +
+            (grit * 1.38 + soft * .82) * decay(t, .0005, .007),
+        GameSound.save => .40 * ring(t, 179, .037) +
+            .24 * ring(t, 465, .028, 1.1) +
+            (soft * 1.21 + grit * .50) * decay(t, .0013, .021) +
+            (soft * 1.24 + grit * .23) * bump(t, .075, .029),
+        // The frame rings on non-harmonic structural modes with unequal
+        // damping; the transient still sounds like the ball hit a tube.
+        GameSound.post => .54 * ring(t, 1227, .116, .1) +
+            .23 * ring(t, 2024, .078, 1.3) +
+            .15 * ring(t, 2917, .034, 2.0) +
+            .16 * ring(t, 485, .078) +
+            grit * 1.32 * decay(t, .0012, .009),
+        GameSound.goal => .35 * ring(t, 214, .021) +
+            (grit * 1.09 + soft * 1.31) * decay(t, .0007, .044) +
+            (soft * .44 + grit * .27) * bump(t, .067, .038) +
+            crowd *
+                (decay(t - .037, .145, .335) * .78 + bump(t, .297, .131) * .26),
+        // A wide ball whooshes past, then brushes the turf, not an error beep.
+        GameSound.error => (soft * .86 + grit * .65) * bump(t, .085, .057) +
+            (soft * .61 + low * .30) * decay(t - .115, .009, .050),
+        GameSound.win => crowd * decay(t, .097, .365) * 1.45 +
+            grit * bump(t, .225, .090) * .44,
+        GameSound.lose =>
+          crowd * decay(t, .092, .170) * 1.15 + low * bump(t, .147, .091) * .36,
+        _ => 0.0,
+      };
+      final fade = math.min(t / .0014, (duration - t) / .025).clamp(0, 1);
+      // Softly round only transient peaks, rather than maximising every cue.
+      final rounded = value / (1 + value.abs() * .30);
+      final gain = switch (sound) {
+        GameSound.kick => .87,
+        GameSound.post => 1.0,
+        GameSound.goal => 1.15,
+        GameSound.save => 1.16,
+        GameSound.error => 1.54,
+        GameSound.win => 1.52,
+        GameSound.lose => 1.49,
+        _ => 1.0,
+      };
+      final driven = rounded * gain;
+      final magnitude = driven.abs();
+      final bounded = magnitude <= .70
+          ? magnitude
+          : .70 + .15 * (1 - math.exp(-(magnitude - .70) / .15));
+      pcm[i] = (bounded * driven.sign * fade * 32767).round();
+    }
+    return _encodeWav(pcm, rate);
   }
 
   static Uint8List _engineWav({bool road = false}) {

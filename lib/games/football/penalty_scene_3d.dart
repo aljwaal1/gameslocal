@@ -66,6 +66,23 @@ class PenaltyCamera3D {
   }
 }
 
+enum PenaltyBallOutcome { goal, save, post, miss }
+
+/// World-space landmarks of the same poses sent to the mesh renderer.
+class PenaltyMotionLandmarks {
+  const PenaltyMotionLandmarks({
+    required this.strikerRoot,
+    required this.plantAnkle,
+    required this.strikeToe,
+    required this.keeperHip,
+    required this.keeperLeftGlove,
+    required this.keeperRightGlove,
+  });
+
+  final PitchPoint strikerRoot, plantAnkle, strikeToe;
+  final PitchPoint keeperHip, keeperLeftGlove, keeperRightGlove;
+}
+
 /// A shared software-rendered scene: camera-space perspective, solid
 /// articulated meshes, diffuse lighting, depth ordering and ground shadows.
 /// The distant stands use the bundled skybox image; gameplay never uses it.
@@ -103,6 +120,104 @@ class PenaltyScene3D {
     _background = null;
   }
 
+  /// Derives the visible outcome from the settled game result. Never feeds
+  /// back into scoring, input, or networking.
+  PitchPoint shotBall(
+    PenaltyCamera3D camera,
+    PenaltyMotionFrame frame, {
+    required Offset aim,
+    required Offset keeperAim,
+    required double power,
+    required double curve,
+    required PenaltyBallOutcome outcome,
+  }) {
+    final legacyFlight = frame.ballFlight;
+    if (legacyFlight <= 0) return PenaltyCamera3D.ballSpot;
+    // The timeline retains its squared visual channel for older users.
+    // Once the boot launches the ball, travel is fast first and then slows.
+    final traveled = math.sqrt(legacyFlight);
+    final t = traveled * (1 + .12 * (1 - traveled));
+    final nominal = camera.ball(1, aim, power, curve);
+    const half = PenaltyCamera3D.goalWidth / 2;
+    const bar = PenaltyCamera3D.goalHeight;
+    const ballRadius = .11;
+    final side = nominal.x < 0 ? -1.0 : 1.0;
+    final byBar = (nominal.y - bar).abs() < (nominal.x.abs() - half).abs();
+    PitchPoint strike;
+    PitchPoint rebound;
+    switch (outcome) {
+      case PenaltyBallOutcome.goal:
+        strike = PitchPoint(
+          nominal.x.clamp(-half + .15, half - .15),
+          nominal.y.clamp(ballRadius, bar - .15),
+          0,
+        );
+        rebound = PitchPoint(
+            strike.x * .84, math.max(ballRadius, strike.y - .48), -1.6);
+      case PenaltyBallOutcome.save:
+        final catchPose = _keeper(
+          const PenaltyMotionTimeline()
+              .frame(PenaltyMotionTimeline.ballArrival),
+          keeperAim,
+        );
+        final left = catchPose.joint(_Joint.leftHand);
+        final right = catchPose.joint(_Joint.rightHand);
+        final hand =
+            (left - nominal).length < (right - nominal).length ? left : right;
+        strike = PitchPoint(hand.x, math.max(ballRadius, hand.y), hand.z + .10);
+        rebound = PitchPoint(
+          strike.x + (strike.x < 0 ? -.44 : .44),
+          math.max(ballRadius, strike.y - .39),
+          strike.z + 1.54,
+        );
+      case PenaltyBallOutcome.post:
+        strike = byBar
+            ? PitchPoint(nominal.x.clamp(-half, half), bar, .12)
+            : PitchPoint(side * half, nominal.y.clamp(ballRadius, bar), .12);
+        rebound = PitchPoint(
+            strike.x - side * .56, math.max(ballRadius, strike.y - .45), 2.45);
+      case PenaltyBallOutcome.miss:
+        // Respect an actual near miss; if accuracy rules call an in-mouth line
+        // a miss, finish beyond whichever visible edge is closer.
+        final outsideSide = nominal.x.abs() >= half + .13;
+        final outsideTop = nominal.y >= bar + .13;
+        strike = outsideSide || (!outsideTop && !byBar)
+            ? PitchPoint(side * math.max(half + .45, nominal.x.abs()),
+                math.max(ballRadius, nominal.y), 0)
+            : PitchPoint(nominal.x, math.max(bar + .4, nominal.y), 0);
+        rebound = PitchPoint(
+          strike.x + side * .36,
+          math.max(ballRadius, strike.y - .30),
+          -2.35,
+        );
+    }
+    if (t >= 1) {
+      final follow = frame.keeperLanding;
+      final decay = follow * (2 - follow);
+      return _mix(strike, rebound, decay);
+    }
+    final base = camera.ball(t, aim, power, curve);
+    // Keep the intended early trajectory. Shift the endpoint continuously
+    // as the ball approaches the physical net, hand, or upright.
+    final bend = t * t * (3 - 2 * t);
+    final ball = base + (strike - nominal) * bend;
+    return PitchPoint(ball.x, math.max(ballRadius, ball.y), ball.z);
+  }
+
+  PenaltyMotionLandmarks landmarks(PenaltyMotionFrame frame, Offset keeperAim) {
+    final striker = _striker(frame);
+    final keeper = _keeper(frame, keeperAim);
+    return PenaltyMotionLandmarks(
+      strikerRoot: striker.root,
+      plantAnkle: _ankle(striker, _Joint.leftFoot),
+      strikeToe: _ankle(striker, _Joint.rightFoot) +
+          striker.vector(const PitchPoint(0, -.028, -.194)),
+      keeperHip: keeper.transform(PitchPoint(0, keeper.hips, 0)),
+      keeperLeftGlove: keeper.joint(_Joint.leftHand),
+      keeperRightGlove: keeper.joint(_Joint.rightHand),
+    );
+  }
+
   void paint(
     Canvas canvas,
     Size size,
@@ -111,6 +226,7 @@ class PenaltyScene3D {
     required Offset keeperAim,
     required double power,
     required double curve,
+    PenaltyBallOutcome? outcome,
     ui.Image? stadium,
   }) {
     if (size.width <= 0 || size.height <= 0) return;
@@ -129,7 +245,14 @@ class PenaltyScene3D {
 
     final keeper = _keeper(frame, keeperAim);
     final player = _striker(frame);
-    final ball = camera.ball(frame.ballFlight, aim, power, curve);
+    final ball = outcome == null
+        ? camera.ball(frame.ballFlight, aim, power, curve)
+        : shotBall(camera, frame,
+            aim: aim,
+            keeperAim: keeperAim,
+            power: power,
+            curve: curve,
+            outcome: outcome);
     final mesh = _SceneMesh();
     _shadow(canvas, camera, keeper.root, .62, .30, 125);
     _shadow(canvas, camera, player.root, .51, .243, 105);
@@ -137,7 +260,7 @@ class PenaltyScene3D {
         (133 - ball.y * 23).clamp(40, 130).round());
     _body(mesh, keeper, keeperKit: true);
     _body(mesh, player, keeperKit: false);
-    _ball(mesh, ball, frame.ballFlight);
+    _ball(mesh, ball, frame.ballFlight + frame.keeperLanding * .28);
     mesh.draw(canvas, camera);
     canvas.restore();
   }
@@ -308,74 +431,187 @@ class PenaltyScene3D {
   }
 
   _BodyPose _striker(PenaltyMotionFrame frame) {
+    final t = frame.progress;
     final run = frame.approach;
-    final kick = frame.plant;
-    final follow = frame.followThrough;
-    final step = math.sin(run * math.pi * 2.5) * (1 - kick);
-    final root = PitchPoint(-1.27 + run * .92, 0, 12.02 - run * .70);
-    final heading = .29 - kick * .13 + follow * .24;
-    return _BodyPose(root, heading, .055 * step, -.10 * run, (p) {
-      if (p == _Joint.leftFoot)
-        return PitchPoint(-.15, .095, -.35 * step - .24 * kick);
-      if (p == _Joint.rightFoot) {
-        final idle =
-            PitchPoint(.16, .095 + .28 * math.max(0, step), .36 * step);
-        final swing = PitchPoint(
-            .26 + follow * .20, .135 + follow * .56, -.45 - follow * .22);
-        return idle * (1 - kick) + swing * kick;
-      }
-      if (p == _Joint.leftKnee)
-        return PitchPoint(-.125, .50, -.11 * step - .10 * kick);
-      if (p == _Joint.rightKnee)
-        return PitchPoint(
-            .135, .50 + kick * .17, .10 * step - kick * (.24 + follow * .14));
-      if (p == _Joint.leftElbow)
-        return PitchPoint(-.38 - kick * .11, 1.17 + kick * .17, -.22 * step);
-      if (p == _Joint.rightElbow)
-        return PitchPoint(.38 + kick * .11, 1.17 + kick * .17, .22 * step);
-      if (p == _Joint.leftHand)
-        return PitchPoint(
-            -.43 - kick * .21, .94 + kick * .40, -.27 * step - .13);
-      return PitchPoint(.42 + kick * .22, .94 + kick * .33, .28 * step - .13);
-    }, contact: kick * (1 - follow));
+    final plant = _smooth(_range(t, .15, .29));
+    final follow = _smooth(_range(t, .37, .57));
+    final settle = _smooth(_range(t, .48, .74));
+    final stride = math.sin(math.pi * 2 * _range(t, 0, .24));
+    final root = PitchPoint(
+      -1.27 + run * .87 + follow * .26,
+      .045 * (1 - plant) * stride.abs() - plant * .082 + settle * .060,
+      12.02 - run * .71 - follow * .29,
+    );
+    final yaw = .23 + plant * .17 - follow * .58 + settle * .26;
+    final roll = stride * .045 * (1 - plant) - plant * .12 + follow * .18;
+    final tilt = -.14 * run + follow * .24 - settle * .11;
+    final counter = stride * (1 - plant);
+    final arms = plant * (1 - settle * .80);
+    final body = _BodyPose(
+        root, yaw, roll, tilt, (_) => const PitchPoint(0, 0, 0),
+        hips: .92);
+    final plantAnkle = t < .13
+        ? _liftedStep(t, 0, .13, const PitchPoint(-1.48, .085, 11.90),
+            const PitchPoint(-.92, .085, 11.55), .20)
+        : t < .265
+            ? _liftedStep(t, .153, .265, const PitchPoint(-.92, .085, 11.55),
+                const PitchPoint(-.41, .085, 11.03), .14)
+            : const PitchPoint(-.41, .085, 11.03);
+    // Keep the planted support foot in world space. Passing an ankle through
+    // torso rotation would pull the boot across the grass like an ice skate.
+    const rightStart = PitchPoint(-1.08, .085, 12.29);
+    const rightStep = PitchPoint(-.62, .085, 11.71);
+    const backswing = PitchPoint(-.04, .44, 11.93);
+    final contactToe = PenaltyCamera3D.ballSpot + const PitchPoint(0, 0, .109);
+    final contactAnkle =
+        contactToe - body.vector(const PitchPoint(0, -.028, -.194));
+    const followAnkle = PitchPoint(.19, .74, 10.74);
+    const finishAnkle = PitchPoint(.16, .085, 10.95);
+    final strikeAnkle = switch (t) {
+      < .184 => _liftedStep(t, .065, .184, rightStart, rightStep, .18),
+      < .298 => _mix(rightStep, backswing, _smooth(_range(t, .184, .298))),
+      < PenaltyMotionTimeline.contactStart => _mix(
+          backswing,
+          contactAnkle,
+          _range(t, .298, PenaltyMotionTimeline.contactStart) *
+              _range(t, .298, PenaltyMotionTimeline.contactStart)),
+      < .50 => _mix(contactAnkle, followAnkle,
+          1 - math.pow(1 - _range(t, .34, .50), 3).toDouble()),
+      _ => _mix(followAnkle, finishAnkle, _smooth(_range(t, .50, .72))),
+    };
+
+    // Solve the knee in the leg's bend plane from the hip and ankle. The
+    // player's support leg stays planted through body rotation/follow-through.
+    PitchPoint knee(double side, PitchPoint ankle) {
+      final hip = body.transform(PitchPoint(side * .095, body.hips - .064, 0));
+      final line = ankle - hip;
+      final axis = line.unit;
+      final forward = body.vector(const PitchPoint(0, 0, -1));
+      final bend = (forward - axis * forward.dot(axis)).unit;
+      final half = line.length * .50;
+      final height = math.sqrt(math.max(.002, .455 * .455 - half * half));
+      return _mix(hip, ankle, .5) + bend * height;
+    }
+
+    return _BodyPose(
+        root,
+        yaw,
+        roll,
+        tilt,
+        (j) => switch (j) {
+              _Joint.leftElbow => PitchPoint(
+                  -.34 - .23 * arms, 1.12 + .10 * arms, -.25 * counter),
+              _Joint.rightElbow =>
+                PitchPoint(.39 + .10 * arms, 1.10 + .14 * arms, .25 * counter),
+              _Joint.leftHand => PitchPoint(-.38 - .36 * arms, .92 + .28 * arms,
+                  -.38 * counter - follow * .19),
+              _Joint.rightHand => PitchPoint(.39 + .17 * arms, .92 + .32 * arms,
+                  .34 * counter - .23 * follow),
+              _ => const PitchPoint(0, 0, 0),
+            },
+        hips: .92,
+        worldJoints: {
+          _Joint.leftFoot: plantAnkle,
+          _Joint.rightFoot: strikeAnkle,
+          _Joint.leftKnee: knee(-1, plantAnkle),
+          _Joint.rightKnee: knee(1, strikeAnkle),
+        });
   }
 
   _BodyPose _keeper(PenaltyMotionFrame frame, Offset aim) {
-    final side = (aim.dx - .5).clamp(-.5, .5).toDouble();
-    final push = frame.keeperPush;
-    final reach = frame.keeperReach;
-    final landing = frame.keeperLanding;
-    final commitment = math.min(1.0, side.abs() * 4);
-    final extension = (push * .22 + reach * .78) * commitment;
-    final lift = extension * (1 - landing) * (.47 + (1 - aim.dy) * .54);
-    final lean = side.sign * extension * (1.13 + landing * .28);
-    final floorClearance = math.sin(lean).abs() * .26;
-    final root = PitchPoint(side * (push * 1.20 + reach * 4.65),
-        lift + floorClearance, .95 + reach * .28);
-    return _BodyPose(root, math.pi, lean, -.10, (p) {
-      switch (p) {
-        case _Joint.leftFoot:
-          return PitchPoint(-.30, .09, -.06);
-        case _Joint.rightFoot:
-          return PitchPoint(.30, .09, -.06);
-        case _Joint.leftKnee:
-          return PitchPoint(-.25, .40, -.20 - push * .06);
-        case _Joint.rightKnee:
-          return PitchPoint(.25, .40, -.20 - push * .06);
-        case _Joint.leftElbow:
-          return PitchPoint(
-              -.44 - extension * .19, 1.01 + extension * .25, -.19);
-        case _Joint.rightElbow:
-          return PitchPoint(
-              .44 + extension * .19, 1.01 + extension * .25, -.19);
-        case _Joint.leftHand:
-          return PitchPoint(
-              -.52 - extension * .36, .99 + extension * .43, -.30);
-        case _Joint.rightHand:
-          return PitchPoint(.52 + extension * .36, .99 + extension * .43, -.30);
-      }
-    }, hips: .78);
+    final t = frame.progress;
+    final horizontal = aim.dx.isFinite ? aim.dx.clamp(0, 1) : .5;
+    final height = aim.dy.isFinite ? aim.dy.clamp(0, 1) : .5;
+    final side = horizontal - .5;
+    final dir = side.sign;
+    final dive = (side.abs() / .24).clamp(0.0, 1.0);
+    final reach = _smooth(_range(t, .375, .78));
+    final preload =
+        _smooth(_range(t, .26, .355)) * (1 - _smooth(_range(t, .36, .445)));
+    final impact = _smooth(_range(t, .805, .958));
+    final recover = _smooth(_range(t, .94, 1));
+    final flight = _range(t, .39, .905);
+    // An acceleration from the set foot, an apex, then falling away while
+    // horizontal momentum carries the keeper into the landing.
+    final spring = 4 * flight * (1 - flight);
+    final lift = spring * (.24 + (1 - height) * .68) * (.44 + .56 * dive);
+    final roll = dir *
+        (-preload * .14 + dive * reach * (1.42 + impact * .10 - recover * .09));
+    final pitch = -.15 - preload * .13 + reach * .10 + impact * .21;
+    final hips = .83 - preload * .19;
+    double limbSide(_Joint j) => switch (j) {
+          _Joint.leftFoot ||
+          _Joint.leftKnee ||
+          _Joint.leftElbow ||
+          _Joint.leftHand =>
+            -1,
+          _ => 1,
+        };
+    PitchPoint local(_Joint j) {
+      final x = limbSide(j);
+      // Yaw faces the taker: negative local X is the rightward diving side.
+      final lead = (1 - x * dir) * .5;
+      final trail = 1 - lead;
+      final wide = dive * reach;
+      final bend = wide * (.25 + impact * .75);
+      final high = 1 - height;
+      return switch (j) {
+        _Joint.leftFoot || _Joint.rightFoot => PitchPoint(
+            x * (.31 - wide * .15),
+            .09 + bend * (.27 + trail * .13),
+            -.05 + wide * (lead * .17 - trail * .48)),
+        _Joint.leftKnee || _Joint.rightKnee => PitchPoint(
+            x * (.24 - wide * .10),
+            .46 - preload * .08 + bend * .15,
+            -.13 - preload * .13 + wide * (lead * .18 - trail * .24)),
+        _Joint.leftElbow || _Joint.rightElbow => PitchPoint(
+            x * (.38 + reach * (.07 + wide * lead * .22) - impact * .33),
+            1.06 -
+                preload * .10 +
+                reach * (.19 + lead * .20 + high * .04) -
+                impact * .20,
+            -.18 - wide * lead * .12),
+        _Joint.leftHand || _Joint.rightHand => PitchPoint(
+            x *
+                (.48 +
+                    reach * (.07 + wide * lead * .46) -
+                    impact * (.31 + wide * lead * .52)),
+            .97 -
+                preload * .10 +
+                reach * (.16 + high * .51 + wide * (lead * .42 - trail * .18)) -
+                impact * (.22 + trail * .28),
+            -.28 - wide * lead * .22 - impact * trail * .14),
+      };
+    }
+
+    final rootX = side * (-preload * .28 + reach * 5.15 + impact * .22);
+    final rootZ = .95 + reach * .27;
+    final base = _BodyPose(
+        PitchPoint(rootX, 0, rootZ), math.pi, roll, pitch, local,
+        hips: hips);
+    // Do not clamp boots independently: adjust the whole body against
+    // the turf, including the brace hand and side of the torso at landing.
+    final contact = <PitchPoint>[
+      base.joint(_Joint.leftFoot),
+      base.joint(_Joint.rightFoot),
+      base.joint(_Joint.leftHand),
+      base.joint(_Joint.rightHand),
+      base.transform(PitchPoint(-.17, hips, 0)),
+      base.transform(PitchPoint(.17, hips, 0)),
+      base.transform(PitchPoint(0, hips + .62, -.08)),
+    ].map((p) => p.y).reduce(math.min);
+    final turf = math.max(0, .085 - contact);
+    return _BodyPose(
+      PitchPoint(rootX, turf + lift, rootZ),
+      math.pi,
+      roll,
+      pitch,
+      local,
+      hips: hips,
+    );
   }
+
+  PitchPoint _ankle(_BodyPose pose, _Joint foot) => pose.joint(foot);
 
   void _body(_SceneMesh mesh, _BodyPose pose, {required bool keeperKit}) {
     final jersey =
@@ -390,7 +626,7 @@ class PenaltyScene3D {
     const boot = Color(0xFF17243A);
     PitchPoint p(double x, double y, double z) =>
         pose.transform(PitchPoint(x, y, z));
-    PitchPoint joint(_Joint j) => pose.transform(pose.joints(j));
+    PitchPoint joint(_Joint j) => pose.joint(j);
     final hip = pose.hips;
     mesh.rings(
         [
@@ -416,12 +652,7 @@ class PenaltyScene3D {
       final legRoot = p(side * .095, hip - .064, 0);
       final knee = joint(side < 0 ? _Joint.leftKnee : _Joint.rightKnee);
       final foot = side < 0 ? _Joint.leftFoot : _Joint.rightFoot;
-      final modeledFoot = joint(foot);
-      final planted = PitchPoint(
-          modeledFoot.x, math.max(.085, modeledFoot.y), modeledFoot.z);
-      final ankle = keeperKit || side < 0
-          ? planted
-          : _mix(planted, const PitchPoint(-.055, .135, 11.14), pose.contact);
+      final ankle = _ankle(pose, foot);
       mesh.tube(a, _mix(a, elbow, .52), .092, .073, jersey);
       mesh.tube(_mix(a, elbow, .52), elbow, .068, .055, skin);
       mesh.tube(elbow, hand, .054, .032, skin);
@@ -474,7 +705,7 @@ enum _Joint {
 
 class _BodyPose {
   _BodyPose(this.root, double yaw, double roll, double pitch, this.joints,
-      {this.hips = .91, this.contact = 0})
+      {this.hips = .91, this.worldJoints = const {}})
       : cy = math.cos(yaw),
         sy = math.sin(yaw),
         cr = math.cos(roll),
@@ -482,7 +713,8 @@ class _BodyPose {
         cp = math.cos(pitch),
         sp = math.sin(pitch);
   final PitchPoint root;
-  final double cy, sy, cr, sr, cp, sp, hips, contact;
+  final double cy, sy, cr, sr, cp, sp, hips;
+  final Map<_Joint, PitchPoint> worldJoints;
   final PitchPoint Function(_Joint joint) joints;
   PitchPoint vector(PitchPoint v) {
     final y = v.y * cp - v.z * sp;
@@ -493,9 +725,22 @@ class _BodyPose {
   }
 
   PitchPoint transform(PitchPoint v) => root + vector(v);
+  PitchPoint joint(_Joint j) => worldJoints[j] ?? transform(joints(j));
 }
 
 PitchPoint _mix(PitchPoint a, PitchPoint b, double t) => a * (1 - t) + b * t;
+
+double _range(double t, double begin, double end) =>
+    ((t - begin) / (end - begin)).clamp(0.0, 1.0);
+
+double _smooth(double t) => t * t * (3 - 2 * t);
+
+PitchPoint _liftedStep(double t, double begin, double end, PitchPoint from,
+    PitchPoint to, double lift) {
+  final u = _range(t, begin, end);
+  return _mix(from, to, _smooth(u)) +
+      PitchPoint(0, lift * math.sin(math.pi * u), 0);
+}
 
 class _Ring {
   const _Ring(this.center, this.rx, this.rz);

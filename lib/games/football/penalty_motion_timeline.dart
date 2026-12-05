@@ -11,6 +11,7 @@ enum PenaltyMotionPhase {
 class PenaltyMotionFrame {
   const PenaltyMotionFrame(
       {required this.phase,
+      required this.progress,
       required this.approach,
       required this.plant,
       required this.contact,
@@ -20,6 +21,7 @@ class PenaltyMotionFrame {
       required this.keeperReach,
       required this.keeperLanding});
   final PenaltyMotionPhase phase;
+  final double progress;
   final double approach, plant, contact, followThrough, ballFlight;
   final double keeperPush, keeperReach, keeperLanding;
 }
@@ -46,6 +48,7 @@ class PenaltyMotionTimeline {
     double easeOut(double value) => 1 - (1 - value) * (1 - value) * (1 - value);
     final flight = interval(ballLaunch, ballArrival);
     return PenaltyMotionFrame(
+      progress: t,
       phase: t < plantStart
           ? PenaltyMotionPhase.approach
           : t < contactStart

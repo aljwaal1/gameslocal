@@ -988,6 +988,7 @@ class _ElitePenaltyPainter extends CustomPainter {
         keeperAim: keeper,
         power: power,
         curve: curve,
+        outcome: PenaltyBallOutcome.values.byName(outcome.name),
         stadium: stadium);
     final ballStart = camera.project(PenaltyCamera3D.ballSpot);
     if (phase == _Phase.ready || phase == _Phase.shooting) {

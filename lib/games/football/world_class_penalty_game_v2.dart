@@ -642,7 +642,7 @@ class CinematicPenaltyGame extends FlameGame {
       outcome = PenaltyOutcome.goal;
     }
 
-    shotDuration = (1.06 - power * .25).clamp(.76, .94).toDouble();
+    shotDuration = (1.31 - power * .24).clamp(1.05, 1.23).toDouble();
     _beginShot();
     _syncHud(message: power > .94 ? 'قذيفة قوية...' : 'تسديدة...');
   }
@@ -685,7 +685,7 @@ class CinematicPenaltyGame extends FlameGame {
       outcome = PenaltyOutcome.goal;
     }
 
-    shotDuration = (1.04 - robotPower * .22).clamp(.78, .94).toDouble();
+    shotDuration = (1.29 - robotPower * .22).clamp(1.05, 1.23).toDouble();
     _beginShot();
     _syncHud(message: 'المنافس يسدد...');
   }
@@ -830,6 +830,7 @@ class CinematicPenaltyGame extends FlameGame {
       keeperAim: keeperTarget,
       power: power,
       curve: curve,
+      outcome: PenaltyBallOutcome.values.byName(outcome.name),
       stadium: _stadium,
     );
     _drawFx(canvas, w, h);
