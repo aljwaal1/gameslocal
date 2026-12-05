@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-/// Solo checkpoints. One reserve plane is spent per crash or empty tank.
+/// Solo checkpoints. Clearing a stage earns a life; a crash or empty tank spends one.
 class PlaneCampaign {
   static const tank = 45.0;
   static const pickup = 13.0;
@@ -28,6 +28,7 @@ class PlaneCampaign {
   bool hitGate() {
     if (gateHealth == 0 || --gateHealth > 0) return false;
     stage++;
+    lives++;
     travel = 0;
     return true;
   }

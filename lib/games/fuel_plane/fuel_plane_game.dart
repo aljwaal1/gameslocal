@@ -77,6 +77,9 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
   late final GameFlightEngine _engine;
   GameFeedbackCancellation _feedback = GameFeedbackCancellation();
   bool _foreground = true;
+  GameFeedbackCancellation? _fuelAlarmLifetime;
+  Timer? _fuelAlarmTimer;
+  static const _fuelAlarmInterval = Duration(seconds: 3);
 
   void _newFeedbackLifetime() {
     _feedback.cancel();
@@ -84,10 +87,55 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     if (!_foreground) _feedback.cancel();
   }
 
-  void _syncEngine() => _engine.setFlying(
-        _foreground && running && alive,
-        playbackRate: _boosting ? 1.18 : 1,
-      );
+  void _onFeedbackSettingsChanged() {
+    _newFeedbackLifetime();
+    _syncFuelAlarm();
+  }
+
+  bool get _shouldSoundFuelAlarm {
+    final status = widget.networkCore?.state.status;
+    return mounted &&
+        _foreground &&
+        running &&
+        alive &&
+        fuel > 0 &&
+        _lowFuel &&
+        status != LocalNetworkStatus.disconnected &&
+        status != LocalNetworkStatus.error &&
+        AppSettingsController.instance.soundEnabled;
+  }
+
+  void _stopFuelAlarm() {
+    _fuelAlarmTimer?.cancel();
+    _fuelAlarmTimer = null;
+    _fuelAlarmLifetime?.cancel();
+    _fuelAlarmLifetime = null;
+  }
+
+  void _syncFuelAlarm() {
+    if (!_shouldSoundFuelAlarm) {
+      _stopFuelAlarm();
+      return;
+    }
+    if (_fuelAlarmTimer != null) return;
+    final lifetime = _fuelAlarmLifetime = GameFeedbackCancellation();
+    _fuelAlarmTimer = Timer.periodic(_fuelAlarmInterval, (_) {
+      if (_shouldSoundFuelAlarm) {
+        unawaited(GameFeedback.planeLowFuelAlarm(lifetime));
+      } else {
+        _stopFuelAlarm();
+      }
+    });
+    unawaited(GameFeedback.planeLowFuelAlarm(lifetime));
+  }
+
+  void _syncEngine() {
+    _engine.setFlying(
+      _foreground && running && alive,
+      playbackRate: _boosting ? 1.18 : 1,
+    );
+    _syncFuelAlarm();
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -146,7 +194,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     _motion = PlaneSceneMotion(this);
     _engine = GameFlightEngine();
     WidgetsBinding.instance.addObserver(this);
-    AppSettingsController.instance.addListener(_newFeedbackLifetime);
+    AppSettingsController.instance.addListener(_onFeedbackSettingsChanged);
     if (isNetworkGame)
       networkSub = widget.networkCore!.messages.listen(_onNetworkMessage);
   }
@@ -154,7 +202,8 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    AppSettingsController.instance.removeListener(_newFeedbackLifetime);
+    AppSettingsController.instance.removeListener(_onFeedbackSettingsChanged);
+    _stopFuelAlarm();
     _feedback.cancel();
     _engine.dispose();
     networkSub?.cancel();
@@ -237,6 +286,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
       alive = true;
       running = true;
       _awaitingContinue = false;
+      resultText = '';
       effectVisible = false;
     });
     timer = Timer.periodic(const Duration(milliseconds: 30), (_) => tick());
@@ -255,7 +305,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     tickCarry += step;
     final wholeTicks = tickCarry.floor();
     tickCarry -= wholeTicks;
-    var fired = false, hit = false, refueled = false;
+    var fired = false, hit = false, refueled = false, stageCleared = false;
     distance += wholeTicks;
     scoreTick += wholeTicks;
     while (scoreTick >= 12) {
@@ -396,6 +446,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
           _crossingCheckpoint = 85;
           _gateY = -.08;
           fuel = min(_tank, fuel + PlaneCampaign.pickup);
+          stageCleared = true;
           hit = true;
           break;
         }
@@ -434,7 +485,8 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
       }
     }
 
-    if (alive && fuel <= 0) {
+    final fuelExhausted = alive && fuel <= 0;
+    if (fuelExhausted) {
       fuel = 0;
       alive = false;
     }
@@ -464,6 +516,8 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
             : (!alive && !remoteAlive
                 ? 'تعادل'
                 : (!alive ? 'فاز اللاعب الآخر' : 'فزت بالمواجهة'));
+      } else {
+        resultText = fuelExhausted ? 'نفد الوقود • انفجرت الطائرة' : '';
       }
       _showEffect('انتهت الجولة');
     }
@@ -479,9 +533,13 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
       GameFeedback.win(GameAudioTheme.plane, _feedback);
     }
     if (!shouldEnd) {
-      if (refueled)
+      if (stageCleared) {
+        _showEffect('اجتزت المرحلة • +1 حياة');
+      } else if (refueled) {
         _showEffect('وقود إضافي');
-      else if (hit) _showEffect('إصابة!');
+      } else if (hit) {
+        _showEffect('إصابة!');
+      }
     }
     _syncEngine();
 
@@ -578,6 +636,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
       final roundStarted =
           action == 'plane_start' || (!running && m.payload['running'] == true);
       if (roundStarted) {
+        _stopFuelAlarm();
         _newFeedbackLifetime();
         _effectTimer?.cancel();
         _motion.reset();
@@ -764,7 +823,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     }
   }
 
-  bool get _lowFuel => fuel < _tank * .25;
+  bool get _lowFuel => fuel <= _tank * .25;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -823,10 +882,10 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
 
   Widget _buildHud() {
     final color = _lowFuel
-        ? const Color(0xffffad96)
+        ? const Color(0xffff6573)
         : fuel <= _tank * .5
-            ? const Color(0xffffc879)
-            : const Color(0xff9af5bd);
+            ? const Color(0xffffd260)
+            : const Color(0xff55e59a);
     final fuelRatio = (fuel / _tank).clamp(0.0, 1.0);
     final percentage = '${(fuelRatio * 100).round()}%';
     const dataStyle = TextStyle(color: Color(0xffecf8ff), fontSize: 13);
@@ -1152,6 +1211,18 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+                    if (!isNetworkGame && resultText.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          resultText,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Color(0xffff9eaa),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 4),
                     Text(
                       gameOver

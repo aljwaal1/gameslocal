@@ -56,3 +56,16 @@ a simultaneous cross-device reset and move may still require restarting the matc
 Audio event ordering and playback-rate requests were verified through mocked
 platform audio and haptic channels. Physical speaker latency and playback-rate
 support on individual devices were not measured.
+
+## Fuel warning and reserves
+
+Fuel now has green (>50%), yellow (>25% through 50%) and red (25% or below)
+states. At the red threshold, an audible two-note alarm repeats every three
+seconds while the player is still flying and sound is enabled. Refilling
+above the threshold, pausing, muting, ending the flight or leaving the screen
+cancels it. A new low-fuel incident rearms the alarm. When the solo tank runs
+empty, the plane explodes once, consumes one life and shows why it was lost.
+Each stage cleared in solo play grants one life; versus/co-op rules and
+network messages are unchanged. The behavioral test checks the actual gauge
+colors, audio dispatch cadence, pause/mute/refill, explosion, and retry;
+the campaign engine test verifies one life for a completed stage.

@@ -13,8 +13,12 @@ void main() {
       expect(campaign.hitGate(), isFalse);
     }
     expect(campaign.stage, 1);
+    expect(campaign.lives, PlaneCampaign.startingLives);
     expect(campaign.hitGate(), isTrue);
     expect(campaign.stage, 2);
+    expect(campaign.lives, PlaneCampaign.startingLives + 1);
+    expect(campaign.hitGate(), isFalse);
+    expect(campaign.lives, PlaneCampaign.startingLives + 1);
     expect(campaign.gateReady, isFalse);
     expect(campaign.gateHealth, 0);
   });
@@ -32,6 +36,7 @@ void main() {
     expect(campaign.stage, 2);
     expect(campaign.gateHealth, 0);
     expect(campaign.gateReady, isFalse);
+    expect(campaign.loseLife(), isTrue);
     expect(campaign.loseLife(), isTrue);
     expect(campaign.loseLife(), isFalse);
     expect(campaign.lives, 0);

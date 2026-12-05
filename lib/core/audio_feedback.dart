@@ -125,6 +125,15 @@ class GameFeedback {
         volume: .70,
       );
 
+  static Future<void> planeLowFuelAlarm(GameFeedbackCancellation lifetime) =>
+      _emit(
+        GameSound.error,
+        theme: GameAudioTheme.plane,
+        cancellation: lifetime,
+        vibration: false,
+        volume: .54,
+      );
+
   static Future<void> planeRefuel(GameFeedbackCancellation lifetime) => _emit(
         GameSound.tap,
         theme: GameAudioTheme.plane,
@@ -419,6 +428,10 @@ class GameFeedback {
             final noise = random.nextDouble() * 2 - 1;
             value = transient(t, 0, .045, .65) +
                 (noise * .48 + note(t, 105, duration) * .7) * envelope;
+            break;
+          case GameSound.error:
+            // Two short, distinct notes, with a gap between them.
+            value = (note(t, 880, .078) + note(t - .105, 740, .090)) * .82;
             break;
           case GameSound.win:
             value = note(t, 880, duration) * .52 +
