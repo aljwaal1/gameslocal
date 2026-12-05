@@ -112,11 +112,23 @@ void main() {
       expect(tester.getSize(scene).height, greaterThan(140));
       expect(lowFuel.hitTestable(), findsOneWidget);
       expect(find.text('21%'), findsOneWidget);
-      expect(find.text('الوقود المتبقي').hitTestable(), findsOneWidget);
+      final chip = find.byKey(const ValueKey('plane-fuel-chip'));
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: chip),
+        findsOneWidget,
+      );
+      final panel = tester.getRect(chip);
+      final fieldBounds = tester.getRect(scene);
+      expect(panel.width, lessThanOrEqualTo(132));
+      expect(panel.height, lessThanOrEqualTo(46));
+      expect(panel.overlaps(fieldBounds), isFalse);
+      final semantics = tester.widget<Semantics>(chip).properties;
+      expect(semantics.label, 'وقود منخفض');
+      expect(semantics.value, '21%');
       final gauge = tester.widget<LinearProgressIndicator>(
           find.byType(LinearProgressIndicator));
       expect(gauge.value, .21);
-      expect(gauge.minHeight, greaterThanOrEqualTo(10));
+      expect(gauge.minHeight, inInclusiveRange(4, 6));
       expect(find.textContaining('99'), findsOneWidget);
       expect(painter(tester).localX, .5);
       expect(painter(tester).remoteX, .72);

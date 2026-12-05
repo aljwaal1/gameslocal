@@ -67,6 +67,14 @@ class _CardsGameScreenState extends State<CardsGameScreen> {
   final _playerCollections = <List<PlayingCardModel>>[];
   final _botCollections = <List<PlayingCardModel>>[];
 
+  // The card played to take the pile is its public face. Both peers
+  // replay the same move, so this needs no additional network message.
+  PlayingCardModel? get _lastCaptureFace => switch (lastCollector) {
+        LastCollector.player => _playerCollections.last.first,
+        LastCollector.bot => _botCollections.last.first,
+        null => null,
+      };
+
   List<List<PlayingCardModel>> get _opponentCollections =>
       isNetworkGame && !isHost ? _playerCollections : _botCollections;
 
@@ -535,6 +543,7 @@ class _CardsGameScreenState extends State<CardsGameScreen> {
                     pile: (isNetworkGame && !isHost ? playerPile : botPile)
                         .length,
                     name: isNetworkGame ? 'المنافس' : 'الكمبيوتر',
+                    lastCapture: _lastCaptureFace,
                     exposed: _opponentCollections.isEmpty
                         ? null
                         : _opponentCollections.last.first,
@@ -664,12 +673,14 @@ class _OpponentPanel extends StatelessWidget {
     required this.count,
     required this.pile,
     required this.name,
+    required this.lastCapture,
     required this.exposed,
     required this.exposedCount,
   });
   final int count;
   final int pile;
   final String name;
+  final PlayingCardModel? lastCapture;
   final PlayingCardModel? exposed;
   final int exposedCount;
 
@@ -679,23 +690,74 @@ class _OpponentPanel extends StatelessWidget {
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
           color: Colors.white, borderRadius: BorderRadius.circular(18)),
-      child: Row(
+      child: Column(
         children: [
-          const Icon(Icons.smart_toy, color: AppColors.primary),
-          const SizedBox(width: 8),
-          Expanded(
-              child: Text('$name: $count ورقات • المجموع: $pile',
-                  maxLines: 2, style: const TextStyle(fontSize: 12))),
-          if (exposed case final card?) ...[
-            const SizedBox(width: 8),
-            Text(
-              'آخر لمّة\n${card.rank}${card.suit} · $exposedCount',
-              key: const ValueKey('cards-opponent-exposed'),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: card.red ? const Color(0xffb01025) : Colors.black,
-                fontWeight: FontWeight.w800,
-                fontSize: 13,
+          Row(
+            children: [
+              const Icon(Icons.smart_toy, color: AppColors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Text('$name: $count ورقات • المجموع: $pile',
+                      maxLines: 2, style: const TextStyle(fontSize: 12))),
+              if (exposed case final card?) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'رزمة المنافس\n${card.rank}${card.suit} · $exposedCount',
+                    key: const ValueKey('cards-opponent-exposed'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: card.red ? const Color(0xffb01025) : Colors.black,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (lastCapture case final card?) ...[
+            const SizedBox(height: 4),
+            Semantics(
+              liveRegion: true,
+              label: 'آخر ورقة ملمومة: ${card.rank} ${card.suit}',
+              excludeSemantics: true,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Flexible(
+                    child: Text(
+                      'آخر ورقة ملمومة',
+                      style: TextStyle(
+                        color: AppColors.primaryDark,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: const Color(0xfff7f8fc),
+                      border: Border.all(color: const Color(0xffcbcede)),
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Text(
+                        '${card.rank}${card.suit}',
+                        key: const ValueKey('cards-last-capture-face'),
+                        textDirection: TextDirection.ltr,
+                        style: TextStyle(
+                          color:
+                              card.red ? const Color(0xffb01025) : Colors.black,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 21,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

@@ -99,7 +99,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
         running &&
         alive &&
         fuel > 0 &&
-        _lowFuel &&
+        _criticalFuel &&
         status != LocalNetworkStatus.disconnected &&
         status != LocalNetworkStatus.error &&
         AppSettingsController.instance.soundEnabled;
@@ -824,12 +824,23 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
   }
 
   bool get _lowFuel => fuel <= _tank * .25;
+  bool get _criticalFuel => fuel <= _tank * .08;
 
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: const Color(0xff0a202c),
         appBar: AppBar(
-          title: const Text('طائرة الوقود'),
+          title: const Text(
+            'طائرة الوقود',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: [
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 12),
+              child: Center(child: _buildFuelChip()),
+            ),
+          ],
           backgroundColor: const Color(0xff0a202c),
           foregroundColor: Colors.white,
         ),
@@ -880,14 +891,92 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
         ),
       );
 
-  Widget _buildHud() {
+  Widget _buildFuelChip() {
     final color = _lowFuel
         ? const Color(0xffff6573)
         : fuel <= _tank * .5
             ? const Color(0xffffd260)
             : const Color(0xff55e59a);
     final fuelRatio = (fuel / _tank).clamp(0.0, 1.0);
-    final percentage = '${(fuelRatio * 100).round()}%';
+    // Round upwards so the display never says 8% before the siren starts.
+    final percentage = '${(fuelRatio * 100).ceil()}%';
+    return Semantics(
+      key: const ValueKey('plane-fuel-chip'),
+      label: _lowFuel ? 'وقود منخفض' : 'الوقود',
+      value: percentage,
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 130,
+        height: 42,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xff123442),
+            border: Border.all(
+              color: _criticalFuel ? color : const Color(0xff365561),
+            ),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Column(
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _lowFuel
+                              ? Icons.warning_amber_rounded
+                              : Icons.local_gas_station_rounded,
+                          color: color,
+                          size: 15,
+                        ),
+                        const SizedBox(width: 4),
+                        if (_lowFuel) ...[
+                          Text(
+                            'وقود منخفض',
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                        Text(
+                          percentage,
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(
+                            color: color,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 1),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: fuelRatio,
+                    minHeight: 5,
+                    color: color,
+                    backgroundColor: const Color(0xff365561),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHud() {
     const dataStyle = TextStyle(color: Color(0xffecf8ff), fontSize: 13);
     return DecoratedBox(
       decoration: _panel(),
@@ -896,70 +985,6 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const SizedBox(height: 7),
-            const Text(
-              'الوقود المتبقي',
-              style: TextStyle(
-                color: Color(0xffecf8ff),
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Semantics(
-              label: _lowFuel ? 'وقود منخفض' : 'الوقود',
-              value: percentage,
-              excludeSemantics: true,
-              child: Row(
-                children: [
-                  Icon(
-                    _lowFuel
-                        ? Icons.warning_amber_rounded
-                        : Icons.local_gas_station_rounded,
-                    color: color,
-                    size: 16,
-                  ),
-                  if (_lowFuel)
-                    Flexible(
-                      flex: 3,
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 4),
-                        child: Text(
-                          'وقود منخفض',
-                          style: TextStyle(
-                            color: color,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 2,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(5),
-                      child: LinearProgressIndicator(
-                        value: fuelRatio,
-                        minHeight: 12,
-                        color: color,
-                        backgroundColor: const Color(0xff365561),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    percentage,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 7),
             Wrap(
               spacing: 12,
               runSpacing: 3,

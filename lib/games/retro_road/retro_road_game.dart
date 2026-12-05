@@ -9,6 +9,7 @@ import '../../core/network/network_message.dart';
 import 'road_contact.dart';
 import 'road_scene_geometry.dart';
 import 'road_scene_painter.dart';
+import 'road_speed_control.dart';
 import 'road_steering_motion.dart';
 import '../arcade/arcade_timing.dart';
 
@@ -49,7 +50,10 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
   final Random rnd = Random();
   late final GameFlightEngine _motor;
   bool _foreground = true;
-  final _steering = RoadSteeringMotion();
+  final _steering = RoadSteeringMotion(response: 24);
+  final _pace = RoadSpeedControl();
+  final _pedalPointers = <bool, int>{};
+  final _pedalPulses = <bool, Timer>{};
   GameFeedbackCancellation _feedback = GameFeedbackCancellation();
   Timer? _effectTimer;
 
@@ -57,11 +61,44 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       min(.020, .0068 + day * .0008 + distance / 220000);
 
   void _syncMotor() {
-    final acceleration = ((speed - .0068) / (.020 - .0068)).clamp(0.0, 1.0);
     _motor.setFlying(
       _foreground && running && !localCrashed,
-      playbackRate: .86 + .58 * acceleration,
+      playbackRate: RoadSpeedControl.engineRate(speed),
     );
+  }
+
+  bool _pedalDown(bool braking) =>
+      _pedalPointers.containsKey(braking) || _pedalPulses.containsKey(braking);
+
+  bool get _canUsePedal =>
+      running && !localCrashed && !isNetworkGame && _foreground;
+
+  void _pressPedal(bool braking, int pointer) {
+    if (!_canUsePedal || _pedalPointers.containsKey(braking)) return;
+    setState(() => _pedalPointers[braking] = pointer);
+  }
+
+  void _releasePedal(bool braking, int pointer) {
+    if (_pedalPointers[braking] != pointer) return;
+    setState(() => _pedalPointers.remove(braking));
+  }
+
+  void _pulsePedal(bool braking) {
+    if (!_canUsePedal) return;
+    _pedalPulses.remove(braking)?.cancel();
+    setState(() {
+      _pedalPulses[braking] = Timer(const Duration(milliseconds: 350), () {
+        if (mounted) setState(() => _pedalPulses.remove(braking));
+      });
+    });
+  }
+
+  void _resetPedals() {
+    _pedalPointers.clear();
+    for (final timer in _pedalPulses.values) {
+      timer.cancel();
+    }
+    _pedalPulses.clear();
   }
 
   void _resetFeedback() {
@@ -82,6 +119,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
     final foreground = state == AppLifecycleState.resumed;
     if (_foreground == foreground) return;
     _foreground = foreground;
+    if (!_foreground && mounted) setState(_resetPedals);
     _resetFeedback();
     if (!isNetworkGame && running) {
       if (_foreground) {
@@ -131,6 +169,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _motor.dispose();
+    _resetPedals();
     _feedback.cancel();
     _effectTimer?.cancel();
     networkSub?.cancel();
@@ -149,6 +188,8 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
     timer?.cancel();
     _resetFeedback();
     _steering.reset();
+    _pace.reset();
+    _resetPedals();
     simulationClock
       ..reset()
       ..start();
@@ -157,7 +198,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
     setState(() {
       playerX = .5;
       remoteX = .5;
-      speed = .0068;
+      speed = isNetworkGame ? .0068 : _pace.pace;
       score = 0;
       distance = 0;
       day = 1;
@@ -192,7 +233,18 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
         : (now - lastSimulationMicros) / 1000000;
     lastSimulationMicros = now;
     final step = ArcadeTiming.tickScale(elapsed);
-    tickCarry += step;
+    // The local pace advances the scenery, score, and spawn clock together,
+    // preserving traffic density. Multiplayer still uses the original clock.
+    if (!isNetworkGame) {
+      speed = _pace.step(
+        seconds: step * ArcadeTiming.referenceSeconds,
+        racePace: _trafficSpeed,
+        throttle: _pedalDown(false),
+        brake: _pedalDown(true),
+      );
+    }
+    final worldStep = isNetworkGame ? step : step * (speed / _trafficSpeed);
+    tickCarry += worldStep;
     final wholeTicks = tickCarry.floor();
     tickCarry -= wholeTicks;
     var event = 0;
@@ -202,7 +254,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       score++;
       scoreTick -= 10;
     }
-    speed = _trafficSpeed;
+    if (isNetworkGame) speed = _trafficSpeed;
     updateWeather();
     if (weather != lastWeather) {
       event = 2;
@@ -211,7 +263,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
 
     // Exact traffic generation from the tested carsgame Retro Road.
     final spawn = .018 + min(.014, day * .0022);
-    if (rnd.nextDouble() < ArcadeTiming.scaledProbability(spawn, step)) {
+    if (rnd.nextDouble() < ArcadeTiming.scaledProbability(spawn, worldStep)) {
       const lanes = [.28, .40, .52, .64, .76];
       final lane = rnd.nextInt(lanes.length);
       cars.add(
@@ -287,6 +339,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       running = false;
       gameOver = true;
       best = max(best, score);
+      _resetPedals();
       timer?.cancel();
       simulationClock.stop();
       event = 4;
@@ -300,7 +353,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
     } else if (event == 2) {
       _showEffect('🌦 ' + weather.label);
       GameFeedback.tap(GameAudioTheme.road, _feedback);
-    } else if (event == 1 && passed % 5 == 0) {
+    } else if (event == 1 && (!isNetworkGame || passed % 5 == 0)) {
       GameFeedback.capture(GameAudioTheme.road, _feedback);
     }
     if (isNetworkGame && isHost) {
@@ -331,7 +384,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
   void move(double dir) {
     if (!running || localCrashed) return;
     final base = isNetworkGame ? playerX : _steering.target;
-    _steerTo(base + dir * .034 * weather.steering);
+    _steerTo(base + dir * (isNetworkGame ? .034 : .111) * weather.steering);
   }
 
   void dragRoad(double dx, double width) {
@@ -516,6 +569,8 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
                     children: [
                       _stat('النقاط', score),
                       _stat('اليوم', day),
+                      if (!isNetworkGame)
+                        _stat('السرعة', (speed * 10000).round()),
                       _stat('الأفضل', best),
                     ],
                   ),
@@ -675,7 +730,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
                                                 : 'نقاطك: $score')
                                             : (isNetworkGame
                                                 ? 'سباق مباشر: تجنب السيارات وابقَ آخر سيارة'
-                                                : 'تجاوز 40 سيارة لتنتقل إلى يوم جديد'),
+                                                : 'اضغط مطولًا على التسارع أو الفرامل. تجاوز 40 سيارة لتنتقل إلى يوم جديد'),
                                         textAlign: TextAlign.center,
                                         style: const TextStyle(
                                           color: Color(0xFF4F6671),
@@ -709,24 +764,101 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
               child: Row(
                 children: [
                   Expanded(
-                    child: FilledButton.icon(
-                      onPressed: running ? () => move(1) : null,
-                      icon: const Icon(Icons.arrow_forward_rounded),
-                      label: const Text('يمين'),
-                    ),
+                    child: _direction(1),
                   ),
-                  const SizedBox(width: 10),
+                  if (!isNetworkGame) ...[
+                    const SizedBox(width: 6),
+                    Expanded(child: _pedal(true)),
+                    const SizedBox(width: 6),
+                    Expanded(child: _pedal(false)),
+                    const SizedBox(width: 6),
+                  ] else
+                    const SizedBox(width: 10),
                   Expanded(
-                    child: FilledButton.icon(
-                      onPressed: running ? () => move(-1) : null,
-                      icon: const Icon(Icons.arrow_back_rounded),
-                      label: const Text('يسار'),
-                    ),
+                    child: _direction(-1),
                   ),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _direction(int direction) {
+    final right = direction == 1;
+    final onPressed = running ? () => move(direction.toDouble()) : null;
+    final icon = Icon(
+      right ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded,
+      size: isNetworkGame ? 18 : 15,
+    );
+    final label = Text(right ? 'يمين' : 'يسار');
+    if (isNetworkGame) {
+      return FilledButton.icon(onPressed: onPressed, icon: icon, label: label);
+    }
+    return FilledButton(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(padding: EdgeInsets.zero),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          icon,
+          const SizedBox(width: 3),
+          label,
+        ]),
+      ),
+    );
+  }
+
+  Widget _pedal(bool braking) {
+    final enabled = _canUsePedal;
+    final pressed = _pedalDown(braking);
+    final label = braking ? 'فرامل' : 'تسارع';
+    final color = braking ? const Color(0xFFA72D49) : const Color(0xFF176D5C);
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      onTap: enabled ? () => _pulsePedal(braking) : null,
+      child: ExcludeSemantics(
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (event) => _pressPedal(braking, event.pointer),
+          onPointerUp: (event) => _releasePedal(braking, event.pointer),
+          onPointerCancel: (event) => _releasePedal(braking, event.pointer),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 100),
+            alignment: Alignment.center,
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            decoration: BoxDecoration(
+              color: !enabled
+                  ? const Color(0xFFDCE6E8)
+                  : Color.lerp(color, Colors.black, pressed ? .28 : 0),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: pressed ? Colors.white70 : Colors.transparent,
+                width: 2,
+              ),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(
+                  braking ? Icons.compress_rounded : Icons.speed_rounded,
+                  color: enabled ? Colors.white : const Color(0xFF405662),
+                  size: 15,
+                ),
+                const SizedBox(width: 3),
+                Text(label,
+                    style: TextStyle(
+                      color: enabled ? Colors.white : const Color(0xFF405662),
+                      fontWeight: FontWeight.w700,
+                    )),
+              ]),
+            ),
+          ),
         ),
       ),
     );

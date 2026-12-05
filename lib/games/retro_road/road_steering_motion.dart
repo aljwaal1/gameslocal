@@ -10,6 +10,9 @@ typedef RoadSteeringSegment = void Function(
 /// Solo steering at the existing world-space collision plane.
 /// A damped steering response is sampled in seconds, not per input event.
 class RoadSteeringMotion {
+  RoadSteeringMotion({this.response = 18});
+
+  final double response;
   static const minX = .16;
   static const maxX = .84;
   static const neutral = .5;
@@ -35,7 +38,7 @@ class RoadSteeringMotion {
   void step(double dt, {double grip = 1, RoadSteeringSegment? onSegment}) {
     if (!dt.isFinite || dt <= 0) return;
     final seconds = math.min(.09, dt);
-    final omega = 18 * (grip.isFinite ? grip.clamp(.55, 1.0) : 1.0);
+    final omega = response * (grip.isFinite ? grip.clamp(.55, 1.0) : 1.0);
     // Sampling the steering trajectory in short slices avoids a long chord
     // putting a car in a lane before it could physically reach that lane.
     final slices = onSegment == null ? 1 : (seconds / .006).ceil();

@@ -172,4 +172,125 @@ void main() {
     expect(_cards(hostGame.playerHand), hasLength(3));
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('Sarraqa shows the same last capture to both peers at 320px', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(640, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final host = _Peer('host');
+    final guest = _Peer('guest');
+    host.other = guest;
+    guest.other = host;
+    addTearDown(host.dispose);
+    addTearDown(guest.dispose);
+    const hostKey = ValueKey('capture-host');
+    const guestKey = ValueKey('capture-guest');
+    Finder on(Key screen, Key element) =>
+        find.descendant(of: find.byKey(screen), matching: find.byKey(element));
+    Finder badge(Key screen) =>
+        on(screen, const ValueKey('cards-last-capture-face'));
+    String? face(Key screen) =>
+        tester.widgetList<Text>(badge(screen)).singleOrNull?.data;
+
+    Widget compactScreens() => MaterialApp(
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: Directionality(
+                textDirection: TextDirection.rtl,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: CardsGameScreen(key: hostKey, networkCore: host),
+                    ),
+                    Expanded(
+                      child: CardsGameScreen(key: guestKey, networkCore: guest),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+    await tester.pumpWidget(compactScreens());
+    await tester.pump(const Duration(milliseconds: 320));
+    await tester.pump();
+    expect(badge(hostKey), findsNothing);
+    expect(badge(guestKey), findsNothing);
+
+    const hostSeven = PlayingCardModel(rank: '7', suit: '♥');
+    const floorSeven = PlayingCardModel(rank: '7', suit: '♦');
+    const hostEight = PlayingCardModel(rank: '8', suit: '♥');
+    const guestTwo = PlayingCardModel(rank: '2', suit: '♠');
+    const guestJack = PlayingCardModel(rank: 'J', suit: '♣');
+    for (final screen in [hostKey, guestKey]) {
+      final dynamic state = tester.state(find.byKey(screen));
+      state.playerHand = <PlayingCardModel>[hostSeven, hostEight];
+      state.botHand = <PlayingCardModel>[guestTwo, guestJack];
+      state.table = <PlayingCardModel>[floorSeven];
+    }
+    await tester.pumpWidget(compactScreens());
+
+    Future<void> tapCard(Key screen) async {
+      await tester.tap(on(screen, const ValueKey('playing-hand-0')));
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    }
+
+    await tapCard(hostKey);
+    expect(face(hostKey), '7♥');
+    expect(face(guestKey), '7♥');
+
+    await tapCard(guestKey); // Discarding must not change the last capture.
+    expect(face(hostKey), '7♥');
+    expect(face(guestKey), '7♥');
+    await tapCard(hostKey); // Another discard.
+    await tapCard(guestKey); // Jack picks up the exposed floor.
+    expect(face(hostKey), 'J♣');
+    expect(face(guestKey), 'J♣');
+
+    final reset = find.descendant(
+      of: find.byKey(hostKey),
+      matching: find.byTooltip('تصفير المباراة'),
+    );
+    await tester.tap(reset);
+    await tester.pump();
+    await tester.pump();
+    expect(badge(hostKey), findsNothing);
+    expect(badge(guestKey), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('solo shows your capture and then the bot’s stolen card',
+      (tester) async {
+    // At normal difficulty bot selection sometimes skips a steal. Set
+    // difficulty explicitly for the scenario, without bypassing the timer.
+    final settings = AppSettingsController.instance;
+    settings.setBotDifficultyFor('cards', BotDifficulty.hard);
+    await tester.pumpWidget(const MaterialApp(home: CardsGameScreen()));
+    final dynamic state = tester.state(find.byType(CardsGameScreen));
+    const capture = PlayingCardModel(rank: '7', suit: '♥');
+    const floor = PlayingCardModel(rank: '7', suit: '♦');
+    const steal = PlayingCardModel(rank: '7', suit: '♣');
+    state.playerHand = <PlayingCardModel>[
+      capture,
+      const PlayingCardModel(rank: 'K', suit: '♦'),
+    ];
+    state.botHand = <PlayingCardModel>[steal];
+    state.table = <PlayingCardModel>[floor];
+    state.checkRoundEnd();
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('playing-hand-0')));
+    await tester.pump();
+    final face = find.byKey(const ValueKey('cards-last-capture-face'));
+    expect(tester.widget<Text>(face).data, '7♥');
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(tester.widget<Text>(face).data, '7♣');
+    expect(state.botPile, [steal, capture, floor]);
+    expect(state.playerPile, isEmpty);
+  });
 }

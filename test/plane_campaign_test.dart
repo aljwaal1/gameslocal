@@ -51,4 +51,14 @@ void main() {
       greaterThan(PlaneCampaign.fuelDrain()),
     );
   });
+
+  test('a solo tank gives longer to refuel at either flight speed', () {
+    // At 30 ms per simulation tick, the old full tanks lasted 17.76 s
+    // cruising or 12.27 s boosting. A missed pickup should be recoverable.
+    double seconds(bool boosting) =>
+        PlaneCampaign.tank / PlaneCampaign.fuelDrain(boosting: boosting) * .03;
+    expect(seconds(false), inInclusiveRange(24, 27));
+    expect(seconds(true), inInclusiveRange(15, 17));
+    expect(PlaneCampaign.pickup, 13);
+  });
 }

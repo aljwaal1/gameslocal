@@ -14,7 +14,9 @@ class PlaneCampaign {
   double get stageLength => 360 + math.min(240, (stage - 1) * 40);
   bool get gateReady => travel >= stageLength;
 
-  static double fuelDrain({bool boosting = false}) => boosting ? .11 : .076;
+  // More time between pickups, with a meaningful cost for sustained boost.
+  // This is the solo campaign only; the multiplayer rate stays unchanged.
+  static double fuelDrain({bool boosting = false}) => boosting ? .085 : .054;
   static double speedFactor({bool boosting = false}) => boosting ? 1.65 : 1;
 
   void advance(double ticks, {bool boosting = false}) {

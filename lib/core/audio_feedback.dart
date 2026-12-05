@@ -131,7 +131,7 @@ class GameFeedback {
         theme: GameAudioTheme.plane,
         cancellation: lifetime,
         vibration: false,
-        volume: .54,
+        volume: .92,
       );
 
   static Future<void> planeRefuel(GameFeedbackCancellation lifetime) => _emit(
@@ -312,11 +312,14 @@ class GameFeedback {
       GameAudioTheme.plane => 420.0,
       GameAudioTheme.road => 160.0,
     };
-    final duration = theme == GameAudioTheme.plane && sound == GameSound.tap
-        ? .38
-        : theme == GameAudioTheme.plane && sound == GameSound.capture
-            ? .34
-            : baseDuration * durationScale;
+    final duration = theme == GameAudioTheme.plane
+        ? switch (sound) {
+            GameSound.tap => .38,
+            GameSound.capture => .34,
+            GameSound.error => .92,
+            _ => baseDuration * durationScale,
+          }
+        : baseDuration * durationScale;
     final sampleCount = (sampleRate * duration).round();
     final pcm = Int16List(sampleCount);
     final random = math.Random(sound.index * 7919 + theme.index * 104729 + 17);
@@ -430,8 +433,20 @@ class GameFeedback {
                 (noise * .48 + note(t, 105, duration) * .7) * envelope;
             break;
           case GameSound.error:
-            // Two short, distinct notes, with a gap between them.
-            value = (note(t, 880, .078) + note(t - .105, 740, .090)) * .82;
+            // A continuous emergency wail with a clear rise and fall.
+            const half = .46;
+            const bottom = 690.0;
+            const top = 1580.0;
+            const sweep = (top - bottom) / half;
+            final falling = t - half;
+            final cycles = t <= half
+                ? bottom * t + .5 * sweep * t * t
+                : (bottom + top) * half / 2 +
+                    top * falling -
+                    .5 * sweep * falling * falling;
+            final phase = 2 * math.pi * cycles;
+            final fade = math.min(t / .025, (duration - t) / .07).clamp(0, 1);
+            value = (math.sin(phase) * .81 + math.sin(phase * 2) * .15) * fade;
             break;
           case GameSound.win:
             value = note(t, 880, duration) * .52 +
@@ -589,11 +604,24 @@ class GameFeedback {
     // Whole-cycle harmonics make the one-second motor/wind loop seamless.
     for (var i = 0; i < rate; i++) {
       final t = i / rate;
+      if (road) {
+        // Put the mechanical growl above sub-bass, where small phone
+        // speakers can reproduce it. All components still loop seamlessly.
+        final phase = 2 * math.pi * t;
+        final wobble = .22 * math.sin(phase * 11);
+        final exhaust = math.sin(phase * 116 + wobble) * .32 +
+            math.sin(phase * 232 + wobble) * .30 +
+            math.sin(phase * 348 + wobble) * .20 +
+            math.sin(phase * 580 + wobble) * .10 +
+            math.sin(phase * 810) * math.cos(phase * 49) * .05;
+        final pulse = .83 + .17 * math.cos(phase * 29);
+        pcm[i] = (exhaust * pulse * 26500).round();
+        continue;
+      }
       final pulse = .78 + .22 * math.cos(2 * math.pi * 18 * t);
-      final rev = road ? 2 / 3 : 1.0;
-      final motor = math.sin(2 * math.pi * 90 * rev * t) * .42 +
-          math.sin(2 * math.pi * 180 * rev * t) * .23 +
-          math.sin(2 * math.pi * 360 * rev * t) * .10;
+      final motor = math.sin(2 * math.pi * 90 * t) * .42 +
+          math.sin(2 * math.pi * 180 * t) * .23 +
+          math.sin(2 * math.pi * 360 * t) * .10;
       final wind = math.sin(
             2 * math.pi * 733 * t + .8 * math.sin(2 * math.pi * 13 * t),
           ) *
@@ -701,7 +729,7 @@ class GameFlightEngine {
       _channel!
           .play(
             bytes: road ? _roadBytes : _bytes,
-            volume: road ? .36 : .19,
+            volume: road ? .60 : .19,
             cancellation: token,
             prepare: () => player.setReleaseMode(ReleaseMode.loop),
           )
