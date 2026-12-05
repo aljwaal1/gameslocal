@@ -77,10 +77,13 @@ class PenaltyMotionLandmarks {
     required this.keeperHip,
     required this.keeperLeftGlove,
     required this.keeperRightGlove,
+    required this.keeperLeftAnkle,
+    required this.keeperRightAnkle,
   });
 
   final PitchPoint strikerRoot, plantAnkle, strikeToe;
   final PitchPoint keeperHip, keeperLeftGlove, keeperRightGlove;
+  final PitchPoint keeperLeftAnkle, keeperRightAnkle;
 }
 
 /// A shared software-rendered scene: camera-space perspective, solid
@@ -215,6 +218,8 @@ class PenaltyScene3D {
       keeperHip: keeper.transform(PitchPoint(0, keeper.hips, 0)),
       keeperLeftGlove: keeper.joint(_Joint.leftHand),
       keeperRightGlove: keeper.joint(_Joint.rightHand),
+      keeperLeftAnkle: keeper.joint(_Joint.leftFoot),
+      keeperRightAnkle: keeper.joint(_Joint.rightFoot),
     );
   }
 
@@ -521,10 +526,18 @@ class PenaltyScene3D {
   _BodyPose _keeper(PenaltyMotionFrame frame, Offset aim) {
     final t = frame.progress;
     final horizontal = aim.dx.isFinite ? aim.dx.clamp(0, 1) : .5;
-    final height = aim.dy.isFinite ? aim.dy.clamp(0, 1) : .5;
+    final height = aim.dy.isFinite ? aim.dy.clamp(0, 1).toDouble() : .5;
     final side = horizontal - .5;
     final dir = side.sign;
+    final heading = (side / .15).clamp(-1.0, 1.0);
     final dive = (side.abs() / .24).clamp(0.0, 1.0);
+    // Near the middle the keeper stays square and uses both gloves. Blend
+    // smoothly into a lateral dive instead of switching on an aim cutoff.
+    final upright = 1 - _smooth(_range(side.abs(), .055, .23));
+    final highCatch = 1 - _smooth(_range(height, .22, .58));
+    final lowCatch = _smooth(_range(height, .45, .80));
+    final collect =
+        _smooth(_range(t, .44, .82)) * (1 - .34 * _smooth(_range(t, .91, 1)));
     final reach = _smooth(_range(t, .375, .78));
     final preload =
         _smooth(_range(t, .26, .355)) * (1 - _smooth(_range(t, .36, .445)));
@@ -534,11 +547,20 @@ class PenaltyScene3D {
     // An acceleration from the set foot, an apex, then falling away while
     // horizontal momentum carries the keeper into the landing.
     final spring = 4 * flight * (1 - flight);
-    final lift = spring * (.24 + (1 - height) * .68) * (.44 + .56 * dive);
+    final lift = spring *
+        ((.24 + (1 - height) * .68) * (1 - upright) * (.44 + .56 * dive) +
+            upright * highCatch * .46);
     final roll = dir *
-        (-preload * .14 + dive * reach * (1.42 + impact * .10 - recover * .09));
-    final pitch = -.15 - preload * .13 + reach * .10 + impact * .21;
-    final hips = .83 - preload * .19;
+        (-preload * .14 +
+            dive * reach * (1.42 + impact * .10 - recover * .09)) *
+        (1 - upright);
+    final pitch = -.15 -
+        preload * .13 +
+        reach * .10 +
+        impact * .21 * (1 - upright) -
+        upright * collect * lowCatch * .32;
+    final hips = .83 - preload * .19 - upright * collect * lowCatch * .31;
+    final yaw = math.pi + dir * (1 - upright) * reach * .12;
     double limbSide(_Joint j) => switch (j) {
           _Joint.leftFoot ||
           _Joint.leftKnee ||
@@ -550,12 +572,12 @@ class PenaltyScene3D {
     PitchPoint local(_Joint j) {
       final x = limbSide(j);
       // Yaw faces the taker: negative local X is the rightward diving side.
-      final lead = (1 - x * dir) * .5;
+      final lead = (1 - x * heading) * .5;
       final trail = 1 - lead;
       final wide = dive * reach;
       final bend = wide * (.25 + impact * .75);
       final high = 1 - height;
-      return switch (j) {
+      final sidePose = switch (j) {
         _Joint.leftFoot || _Joint.rightFoot => PitchPoint(
             x * (.31 - wide * .15),
             .09 + bend * (.27 + trail * .13),
@@ -582,12 +604,21 @@ class PenaltyScene3D {
                 impact * (.22 + trail * .28),
             -.28 - wide * lead * .22 - impact * trail * .14),
       };
+      final centerPose = switch (j) {
+        _Joint.leftHand ||
+        _Joint.rightHand =>
+          PitchPoint(x * .145, .92 + highCatch * .89 - lowCatch * .52, -.53),
+        _Joint.leftElbow ||
+        _Joint.rightElbow =>
+          PitchPoint(x * .27, .96 + highCatch * .49 - lowCatch * .39, -.29),
+        _ => sidePose,
+      };
+      return _mix(sidePose, centerPose, upright * collect);
     }
 
     final rootX = side * (-preload * .28 + reach * 5.15 + impact * .22);
-    final rootZ = .95 + reach * .27;
-    final base = _BodyPose(
-        PitchPoint(rootX, 0, rootZ), math.pi, roll, pitch, local,
+    final rootZ = .95 + reach * (.27 - .16 * upright);
+    final base = _BodyPose(PitchPoint(rootX, 0, rootZ), yaw, roll, pitch, local,
         hips: hips);
     // Do not clamp boots independently: adjust the whole body against
     // the turf, including the brace hand and side of the torso at landing.
@@ -601,13 +632,58 @@ class PenaltyScene3D {
       base.transform(PitchPoint(0, hips + .62, -.08)),
     ].map((p) => p.y).reduce(math.min);
     final turf = math.max(0, .085 - contact);
-    return _BodyPose(
+    final translated = _BodyPose(
       PitchPoint(rootX, turf + lift, rootZ),
-      math.pi,
+      yaw,
       roll,
       pitch,
       local,
       hips: hips,
+    );
+
+    final pins = <_Joint, PitchPoint>{};
+    for (final (label, knee, footSide) in [
+      (_Joint.leftFoot, _Joint.leftKnee, -1.0),
+      (_Joint.rightFoot, _Joint.rightKnee, 1.0),
+    ]) {
+      // The far boot supports the weight while the other takes a small set
+      // step. It leaves the grass on push-off, not during the initial lean.
+      final leading = dir == -footSide;
+      final step = leading ? _smooth(_range(t, .275, .372)) : 0.0;
+      final stepLength = step * (1 - upright);
+      final support = PitchPoint(
+        -footSide * .31 + dir * stepLength * .14,
+        .085 + math.sin(step * math.pi) * .065 * (1 - upright),
+        1 + stepLength * .045,
+      );
+      final release = _smooth(_range(t, leading ? .372 : .396, .48));
+      final centerLanding = _smooth(_range(t, .81, .975));
+      final airborne =
+          release * (1 - upright + upright * highCatch * (1 - centerLanding));
+      final ankle = _mix(support, translated.joint(label), airborne);
+      pins[label] = ankle;
+
+      // Preserve anatomical knee flexion when the orientation changes
+      // around a pinned foot; never drag the knee with an ankle screen clamp.
+      final hip =
+          translated.transform(PitchPoint(footSide * .095, hips - .064, 0));
+      final axis = (ankle - hip).unit;
+      final midpoint = _mix(hip, ankle, .5);
+      final preferred = translated.joint(knee) - midpoint;
+      final bendDir = (preferred - axis * preferred.dot(axis)).unit;
+      final halfLeg = (ankle - hip).length * .5;
+      final bend = math.sqrt(math.max(.002, .44 * .44 - halfLeg * halfLeg));
+      pins[knee] =
+          _mix(midpoint + bendDir * bend, translated.joint(knee), airborne);
+    }
+    return _BodyPose(
+      translated.root,
+      yaw,
+      roll,
+      pitch,
+      local,
+      hips: hips,
+      worldJoints: pins,
     );
   }
 
