@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'hand51_card_layout.dart';
 import 'hand51_card_face.dart';
@@ -29,6 +30,7 @@ class _Hand51GameScreenState extends State<Hand51GameScreen> {
       drew = false,
       finished = false;
   String message = 'دورك: اسحب ورقة';
+  Timer? _botTurnTimer;
 
   @override
   void initState() {
@@ -36,11 +38,19 @@ class _Hand51GameScreenState extends State<Hand51GameScreen> {
     _deal(reset: true);
   }
 
+  @override
+  void dispose() {
+    _botTurnTimer?.cancel();
+    super.dispose();
+  }
+
   int value(_C c) => c.joker || c.rank == 1 ? 11 : (c.rank >= 10 ? 10 : c.rank);
   int penalty(List<_C> h, bool opened) =>
       opened ? h.fold(0, (s, c) => s + value(c)) : 100;
 
   void _deal({bool reset = false}) {
+    _botTurnTimer?.cancel();
+    _botTurnTimer = null;
     if (reset) {
       round = 1;
       myPenalty = 0;
@@ -276,7 +286,11 @@ class _Hand51GameScreenState extends State<Hand51GameScreen> {
     drew = false;
     setState(() => message =
         'رميت ${c.label}${c.joker ? ' ★' : ' ${c.suit}'} — الروبوت يلعب...');
-    Future.delayed(const Duration(milliseconds: 550), botMove);
+    _botTurnTimer?.cancel();
+    _botTurnTimer = Timer(const Duration(milliseconds: 550), () {
+      _botTurnTimer = null;
+      if (mounted && !finished && !myTurn) botMove();
+    });
   }
 
   List<_C>? findMeldFor(List<_C> hand) {

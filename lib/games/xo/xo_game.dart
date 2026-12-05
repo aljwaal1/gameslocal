@@ -42,6 +42,7 @@ class _XoGameScreenState extends State<XoGameScreen>
   bool roundCounted = false;
   bool connectionLost = false;
 
+  Timer? _botTimer;
   StreamSubscription<NetworkMessage>? networkSubscription;
   IphoneGameBridge? _iphoneBridge;
   StreamSubscription<List<IphoneWebPlayer>>? _iphonePlayersSub;
@@ -116,6 +117,7 @@ class _XoGameScreenState extends State<XoGameScreen>
 
   @override
   void dispose() {
+    _cancelBotMove();
     networkSubscription?.cancel();
     _iphonePlayersSub?.cancel();
     _iphoneEventsSub?.cancel();
@@ -127,9 +129,9 @@ class _XoGameScreenState extends State<XoGameScreen>
   void _handleNetworkMessage(NetworkMessage networkMessage) {
     if (!mounted || networkMessage.senderId == localPlayerId) return;
     if (networkMessage.type == NetworkMessageType.disconnect) {
+      _cancelBotMove();
       setState(() {
         connectionLost = true;
-        botThinking = false;
         message = 'انقطع اتصال اللاعب الآخر.';
       });
       return;
@@ -174,10 +176,10 @@ class _XoGameScreenState extends State<XoGameScreen>
   }
 
   void _resetBoard({required bool notifyPeer}) {
+    _cancelBotMove();
     setState(() {
       cells = List<XoCell>.filled(9, XoCell.empty);
       xTurn = true;
-      botThinking = false;
       winLine = <int>[];
       lineController.reset();
       roundCounted = false;
@@ -319,13 +321,24 @@ class _XoGameScreenState extends State<XoGameScreen>
     });
   }
 
-  Future<void> runBot() async {
-    setState(() => botThinking = true);
-    await Future<void>.delayed(const Duration(milliseconds: 450));
-    if (!mounted || roundCounted) return;
-    final move = chooseBotMove();
+  void _cancelBotMove() {
+    _botTimer?.cancel();
+    _botTimer = null;
     botThinking = false;
-    if (move >= 0) _place(move, XoCell.o, senderId: 'bot', notify: false);
+  }
+
+  void runBot() {
+    _cancelBotMove();
+    setState(() => botThinking = true);
+    _botTimer = Timer(const Duration(milliseconds: 450), () {
+      _botTimer = null;
+      if (!mounted || !playVsBot || xTurn || roundCounted || connectionLost) {
+        return;
+      }
+      final move = chooseBotMove();
+      botThinking = false;
+      if (move >= 0) _place(move, XoCell.o, senderId: 'bot', notify: false);
+    });
   }
 
   int chooseBotMove() {
@@ -690,7 +703,7 @@ class _ScorePill extends StatelessWidget {
           Text(label,
               style: TextStyle(color: color, fontWeight: FontWeight.w800)),
           const SizedBox(height: 2),
-          Text('\$value',
+          Text(value.toString(),
               style: TextStyle(
                   color: color, fontWeight: FontWeight.w800, fontSize: 15)),
         ]),

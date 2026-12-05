@@ -73,10 +73,14 @@ class GameFeedback {
         minInterval: const Duration(milliseconds: 45),
       );
 
-  static Future<void> tap([GameAudioTheme theme = GameAudioTheme.system]) =>
+  static Future<void> tap([
+    GameAudioTheme theme = GameAudioTheme.system,
+    GameFeedbackCancellation? cancellation,
+  ]) =>
       _emit(
         GameSound.tap,
         theme: theme,
+        cancellation: cancellation,
         haptic: HapticFeedback.selectionClick,
         volume: theme == GameAudioTheme.domino ? .56 : .46,
         minInterval: const Duration(milliseconds: 35),
@@ -91,10 +95,14 @@ class GameFeedback {
         minInterval: const Duration(milliseconds: 45),
       );
 
-  static Future<void> capture([GameAudioTheme theme = GameAudioTheme.system]) =>
+  static Future<void> capture([
+    GameAudioTheme theme = GameAudioTheme.system,
+    GameFeedbackCancellation? cancellation,
+  ]) =>
       _emit(
         GameSound.capture,
         theme: theme,
+        cancellation: cancellation,
         haptic: HapticFeedback.mediumImpact,
         volume: .64,
       );
@@ -621,12 +629,21 @@ class GameFlightEngine {
   AudioPlayer? _player;
   GameFeedbackAudioChannel? _channel;
   GameFeedbackCancellation? _lifetime;
+  GameFeedbackCancellation? _playingLifetime;
+  Future<void>? _rateInFlight;
+  double _requestedRate = 1, _commandedRate = 1;
+
   bool _flying = false, _disposed = false;
   final bool road;
   static final Uint8List _roadBytes = GameFeedback._engineWav(road: true);
   static final Uint8List _bytes = GameFeedback._engineWav();
 
-  void setFlying(bool value) {
+  /// Updates the loop state without restarting it when only the pitch changes.
+  void setFlying(bool value, {double playbackRate = 1.0}) {
+    if (_disposed) return;
+    _requestedRate = playbackRate.isFinite
+        ? (playbackRate.clamp(.7, 1.4) * 50).round() / 50
+        : 1;
     _flying = value;
     _sync();
   }
@@ -638,13 +655,33 @@ class GameFlightEngine {
       _lifetime = null;
       return;
     }
-    if (_lifetime != null) return;
+    if (_lifetime != null) {
+      _updateRate();
+      return;
+    }
     final player = _player ??= AudioPlayer();
     _channel ??= GameFeedbackAudioChannel(
-      stop: player.stop,
+      stop: () async {
+        // Serialize an already issued rate update before resetting this player
+        // for its next loop, or tearing down the native player.
+        await _rateInFlight;
+        await player.stop();
+      },
       setVolume: player.setVolume,
       setSourceBytes: player.setSourceBytes,
-      resume: player.resume,
+      resume: () async {
+        final owner = _lifetime;
+        await player.resume();
+        if (owner == null ||
+            owner.isCancelled ||
+            !identical(owner, _lifetime)) {
+          return;
+        }
+        // Android MediaPlayer applies playback parameters only once prepared
+        // and playing. Later rate changes reuse this same loop.
+        _playingLifetime = owner;
+        _updateRate();
+      },
     );
     final token = _lifetime = GameFeedbackCancellation();
     unawaited(
@@ -657,6 +694,28 @@ class GameFlightEngine {
           )
           .catchError((Object _) {}),
     );
+  }
+
+  void _updateRate() {
+    final owner = _playingLifetime;
+    final player = _player;
+    if (owner == null ||
+        player == null ||
+        !identical(owner, _lifetime) ||
+        owner.isCancelled ||
+        _rateInFlight != null ||
+        _commandedRate == _requestedRate) {
+      return;
+    }
+    final rate = _requestedRate;
+    _commandedRate = rate;
+    _rateInFlight = player.setPlaybackRate(rate).catchError((Object _) {});
+    unawaited(_rateInFlight!.whenComplete(() {
+      _rateInFlight = null;
+      // Coalesce updates while awaiting the native command into the latest
+      // request, and never issue a queued update for a canceled loop.
+      _updateRate();
+    }));
   }
 
   void dispose() {

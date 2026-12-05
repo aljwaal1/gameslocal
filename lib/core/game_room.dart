@@ -42,6 +42,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     final capabilities = widget.game.capabilities;
     final modes = <String>[
       if (capabilities.robot) 'ضد الروبوت',
+      if (capabilities.solo) 'فردي',
       if (capabilities.sameDevice) 'على هذا الجهاز',
       if (capabilities.lan) 'عبر الشبكة المحلية',
       if (capabilities.internet) 'عبر الإنترنت',
@@ -52,6 +53,9 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   }
 
   String get _offlineModeText {
+    if (widget.game.capabilities.solo) {
+      return 'العب بمفردك دون اتصال أو إنشاء غرفة.';
+    }
     if (widget.game.capabilities.robot && widget.game.capabilities.sameDevice) {
       return 'اختر اللعب ضد الروبوت أو مشاركة الجهاز مع صديق.';
     }
@@ -396,16 +400,23 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                   color: _accent,
                   borderRadius: BorderRadius.circular(15),
                 ),
-                child: const Icon(Icons.smart_toy_rounded, color: Colors.white),
+                child: Icon(
+                  widget.game.capabilities.solo
+                      ? Icons.person_rounded
+                      : Icons.smart_toy_rounded,
+                  color: Colors.white,
+                ),
               ),
               const SizedBox(width: 11),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    const Text(
-                      'ضد الروبوت / على الجهاز',
-                      style: TextStyle(
+                    Text(
+                      widget.game.capabilities.solo
+                          ? 'لعب فردي'
+                          : 'ضد الروبوت / على الجهاز',
+                      style: const TextStyle(
                         color: AppColors.ink,
                         fontSize: 17,
                         fontWeight: FontWeight.w900,
@@ -470,7 +481,9 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             label: Text(
               _supportsRobot
                   ? 'ابدأ الآن • ${settings.botDifficultyTextFor(widget.game.id)}'
-                  : 'ابدأ الآن',
+                  : widget.game.capabilities.solo
+                      ? 'ابدأ اللعب الفردي'
+                      : 'ابدأ الآن',
               style: const TextStyle(fontWeight: FontWeight.w900),
             ),
           ),
@@ -1040,28 +1053,34 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                   widget.game.capabilities.hasOfflineMode) ...<Widget>[
                 const SizedBox(height: 12),
                 _offlineLaunchCard(),
-                const SizedBox(height: 18),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Divider(color: _accent.withOpacity(.22)),
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 10),
-                      child: Text(
-                        'أو العب مع أجهزة أخرى',
-                        style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
+                if (widget.game.capabilities.hasNetworkMode) ...<Widget>[
+                  const SizedBox(height: 18),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Divider(color: _accent.withOpacity(.22)),
+                      ),
+                      const Flexible(
+                        flex: 8,
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 10),
+                          child: Text(
+                            'أو العب مع أجهزة أخرى',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                    Expanded(
-                      child: Divider(color: _accent.withOpacity(.22)),
-                    ),
-                  ],
-                ),
+                      Expanded(
+                        child: Divider(color: _accent.withOpacity(.22)),
+                      ),
+                    ],
+                  ),
+                ],
               ],
               if (widget.game.capabilities.hasNetworkMode) ...<Widget>[
                 const SizedBox(height: 12),

@@ -30,6 +30,7 @@ class _Obj {
     required this.size,
   });
   double x, y;
+  late double previousX, previousY;
   final PlaneObstacleKind type;
   final double size;
   final double velocityX;
@@ -38,7 +39,28 @@ class _Obj {
 class _Bullet {
   _Bullet(this.x, this.y, {this.remote = false});
   double x, y;
+  late double previousY;
   final bool remote;
+}
+
+// Sweep the projectile through the original square hitbox in the moving
+// obstacle's frame of reference. A long step can cross the whole hitbox.
+double? _bulletHitProgress(_Bullet bullet, _Obj obstacle) {
+  var entry = 0.0, exit = 1.0;
+  bool clipAxis(double begin, double end) {
+    final change = end - begin;
+    if (change == 0) return begin.abs() < obstacle.size;
+    final a = (-obstacle.size - begin) / change;
+    final b = (obstacle.size - begin) / change;
+    entry = max(entry, min(a, b));
+    exit = min(exit, max(a, b));
+    return entry < exit;
+  }
+
+  return clipAxis(bullet.x - obstacle.previousX, bullet.x - obstacle.x) &&
+          clipAxis(bullet.previousY - obstacle.previousY, bullet.y - obstacle.y)
+      ? entry
+      : null;
 }
 
 class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
@@ -62,13 +84,17 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     if (!_foreground) _feedback.cancel();
   }
 
-  void _syncEngine() => _engine.setFlying(_foreground && running && alive);
+  void _syncEngine() => _engine.setFlying(
+        _foreground && running && alive,
+        playbackRate: _boosting ? 1.18 : 1,
+      );
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
     _newFeedbackLifetime();
     if (!_foreground) {
+      _clearFlightGesture();
       timer?.cancel();
       simulationClock.stop();
     } else if (running && (!isNetworkGame || isHost)) {
@@ -317,6 +343,8 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     }
 
     for (final o in objects) {
+      o.previousX = o.x;
+      o.previousY = o.y;
       if (o.type == PlaneObstacleKind.crossing) {
         o.x += o.velocityX * worldStep;
         o.y += speed * worldStep * .83;
@@ -325,6 +353,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
       }
     }
     for (final b in bullets) {
+      b.previousY = b.y;
       b.y -= .040 * step;
     }
     objects.removeWhere((o) => o.y > 1.12 || o.x < -.15 || o.x > 1.15);
@@ -333,13 +362,17 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     final hitObjects = <_Obj>[], hitBullets = <_Bullet>[];
     for (final b in bullets) {
       for (final o in objects) {
-        if (o.type != PlaneObstacleKind.fuel &&
-            !hitObjects.contains(o) &&
-            (b.x - o.x).abs() < o.size &&
-            (b.y - o.y).abs() < o.size) {
+        if (o.type == PlaneObstacleKind.fuel || hitObjects.contains(o)) {
+          continue;
+        }
+        final impact = _bulletHitProgress(b, o);
+        if (impact != null) {
           hitObjects.add(o);
           hitBullets.add(b);
-          _motion.burst(o.x, o.y);
+          _motion.burst(
+            o.previousX + (o.x - o.previousX) * impact,
+            o.previousY + (o.y - o.previousY) * impact,
+          );
           if (b.remote) {
             remoteScore += 75;
           } else {
@@ -971,6 +1004,13 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
         ),
       );
 
+  void _clearFlightGesture() {
+    _gestureStartY = null;
+    if (!_boost) return;
+    setState(() => _boost = false);
+    _syncEngine();
+  }
+
   Widget _buildField() => ClipRRect(
         borderRadius: BorderRadius.circular(18),
         child: LayoutBuilder(
@@ -979,17 +1019,24 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
               onPanDown: (details) {
+                if (!_foreground) return;
                 _gestureStartY = details.localPosition.dy;
                 setPlane(details.localPosition.dx, width);
               },
               onPanUpdate: (details) {
-                final y = details.localPosition.dy;
-                _boost =
-                    running && !isNetworkGame && (_gestureStartY ?? y) - y > 24;
+                final startY = _gestureStartY;
+                if (!_foreground || startY == null) return;
+                final boosting = running &&
+                    !isNetworkGame &&
+                    startY - details.localPosition.dy > 24;
+                if (_boost != boosting) {
+                  _boost = boosting;
+                  _syncEngine();
+                }
                 setPlane(details.localPosition.dx, width);
               },
-              onPanEnd: (_) => setState(() => _boost = false),
-              onPanCancel: () => setState(() => _boost = false),
+              onPanEnd: (_) => _clearFlightGesture(),
+              onPanCancel: _clearFlightGesture,
               child: Stack(
                 fit: StackFit.expand,
                 children: [

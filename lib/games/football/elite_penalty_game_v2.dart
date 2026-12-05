@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/material.dart';
 
 import '../../core/audio_feedback.dart';
@@ -89,6 +90,7 @@ class _ElitePenaltyGameState extends State<_ElitePenaltyGame>
   int _generation = 0;
   bool _lifecyclePaused = false;
   bool _keeperDragActive = false;
+  final Set<int> _arenaPointers = <int>{};
   ({
     int turn,
     Offset target,
@@ -219,6 +221,15 @@ class _ElitePenaltyGameState extends State<_ElitePenaltyGame>
           (.38 + distance / (size.height * .43)).clamp(.42, 1.0).toDouble();
       _curve = (raw.dx / (size.width * .55)).clamp(-1.0, 1.0).toDouble();
     });
+  }
+
+  void _cancelDrag() {
+    _dragStart = null;
+    _dragNow = null;
+    _keeperDragActive = false;
+    if (_phase == _Phase.shooting) {
+      setState(() => _phase = _Phase.ready);
+    }
   }
 
   void _endDrag(DragEndDetails details) {
@@ -775,41 +786,63 @@ class _ElitePenaltyGameState extends State<_ElitePenaltyGame>
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final size = constraints.biggest;
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onPanStart: (details) {
-                      if (_lifecyclePaused || _connectionLost) return;
-                      if (_phase == _Phase.saving) {
-                        _keeperDragActive = true;
-                      } else {
-                        _beginDrag(details, size);
+                  return Listener(
+                    // Flutter ends an accepted pan when its last tracked
+                    // pointer leaves, even when that pointer was cancelled.
+                    onPointerDown: (event) {
+                      if (event.buttons == kPrimaryButton) {
+                        _arenaPointers.add(event.pointer);
                       }
                     },
-                    onPanUpdate: (details) => _updateDrag(details, size),
-                    onPanEnd: (details) {
-                      if (_phase == _Phase.saving) {
-                        _keeperPanEnd(details);
-                      } else {
-                        _endDrag(details);
+                    onPointerPanZoomStart: (event) =>
+                        _arenaPointers.add(event.pointer),
+                    onPointerUp: (event) =>
+                        _arenaPointers.remove(event.pointer),
+                    onPointerPanZoomEnd: (event) =>
+                        _arenaPointers.remove(event.pointer),
+                    onPointerCancel: (event) {
+                      if (_arenaPointers.remove(event.pointer) &&
+                          _arenaPointers.isEmpty) {
+                        _cancelDrag();
                       }
                     },
-                    child: AnimatedBuilder(
-                      animation: _shot,
-                      builder: (context, _) => CustomPaint(
-                        painter: _ElitePenaltyPainter(
-                          stadium: _stadium,
-                          scene: _scene,
-                          progress: _shot.value,
-                          aim: _aim,
-                          keeper: _keeper,
-                          power: _power,
-                          curve: _curve,
-                          phase: _phase,
-                          outcome: _outcome,
-                          dragPoint: _dragNow,
-                          goalRect: _goalRect(size),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onPanCancel: _cancelDrag,
+                      onPanStart: (details) {
+                        if (_lifecyclePaused || _connectionLost) return;
+                        if (_phase == _Phase.saving) {
+                          _keeperDragActive = true;
+                        } else {
+                          _beginDrag(details, size);
+                        }
+                      },
+                      onPanUpdate: (details) => _updateDrag(details, size),
+                      onPanEnd: (details) {
+                        if (_phase == _Phase.saving) {
+                          _keeperPanEnd(details);
+                        } else {
+                          _endDrag(details);
+                        }
+                      },
+                      child: AnimatedBuilder(
+                        animation: _shot,
+                        builder: (context, _) => CustomPaint(
+                          painter: _ElitePenaltyPainter(
+                            stadium: _stadium,
+                            scene: _scene,
+                            progress: _shot.value,
+                            aim: _aim,
+                            keeper: _keeper,
+                            power: _power,
+                            curve: _curve,
+                            phase: _phase,
+                            outcome: _outcome,
+                            dragPoint: _dragNow,
+                            goalRect: _goalRect(size),
+                          ),
+                          size: size,
                         ),
-                        size: size,
                       ),
                     ),
                   );

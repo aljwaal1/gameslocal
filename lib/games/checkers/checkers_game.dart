@@ -122,6 +122,7 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
   bool redTurn = true;
   bool playVsBot = true;
   bool botThinking = false;
+  Timer? _botMoveTimer;
   bool mustContinueCapture = false;
   String message = 'دور الأحمر';
   CheckersMatchStatus? matchStatus;
@@ -161,6 +162,7 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
 
   @override
   void dispose() {
+    _botMoveTimer?.cancel();
     networkSubscription?.cancel();
     _iphonePlayersSub?.cancel();
     _iphoneEventsSub?.cancel();
@@ -169,6 +171,8 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
   }
 
   void resetBoard() {
+    _botMoveTimer?.cancel();
+    _botMoveTimer = null;
     board = List.generate(8, (_) => List.filled(8, Piece.empty));
 
     for (int r = 1; r <= 2; r++) {
@@ -485,43 +489,52 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
     return redTurn ? 'دور الأحمر' : 'دور الأسود';
   }
 
-  Future<void> runBotMove() async {
+  bool get _botMayMove =>
+      mounted && playVsBot && !networkMode && !redTurn && !gameFinished;
+
+  void runBotMove() {
+    if (!_botMayMove || botThinking) return;
     setState(() {
       botThinking = true;
       message = 'الكمبيوتر يفكر...';
     });
+    _botMoveTimer = Timer(const Duration(milliseconds: 550), () {
+      _botMoveTimer = null;
+      if (_botMayMove) _applyBotMove(chooseBotMove());
+    });
+  }
 
-    await Future<void>.delayed(const Duration(milliseconds: 550));
-    if (!mounted) return;
-
-    var move = chooseBotMove();
+  void _applyBotMove(CheckersMove? move) {
     if (move == null) {
       updateMatchStatus();
       setState(() {});
       return;
     }
 
-    while (move != null) {
-      GameFeedback.move(GameAudioTheme.checkers);
-      applyMove(move);
-      if (updateMatchStatus()) {
-        setState(() {});
-        return;
-      }
-
-      final nextCaptures = move.isCapture
-          ? captureMovesFrom(move.toRow, move.toCol, false)
-          : const <CheckersMove>[];
-      if (nextCaptures.isEmpty) break;
-
-      setState(() => message = 'الكمبيوتر يكمل الأكل...');
-      await Future<void>.delayed(const Duration(milliseconds: 350));
-      if (!mounted) return;
-      move = nextCaptures[random.nextInt(nextCaptures.length)];
+    GameFeedback.move(GameAudioTheme.checkers);
+    applyMove(move);
+    if (updateMatchStatus()) {
+      setState(() {});
+      return;
     }
+
+    final nextCaptures = move.isCapture
+        ? captureMovesFrom(move.toRow, move.toCol, false)
+        : const <CheckersMove>[];
+    if (nextCaptures.isNotEmpty) {
+      setState(() => message = 'الكمبيوتر يكمل الأكل...');
+      _botMoveTimer = Timer(const Duration(milliseconds: 350), () {
+        _botMoveTimer = null;
+        if (_botMayMove) {
+          _applyBotMove(nextCaptures[random.nextInt(nextCaptures.length)]);
+        }
+      });
+      return;
+    }
+
     redTurn = true;
     botThinking = false;
-    message = 'أنت الأحمر - دورك';
+    message = currentTurnMessage();
     setState(() {});
     _broadcastIphoneState();
   }

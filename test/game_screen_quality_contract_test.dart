@@ -19,8 +19,11 @@ void main() {
     // Card hands require scrolling to keep enlarged identities touchable.
     // Their full screens, narrow hand and text scaling are exercised by
     // card_screen_layout_test.dart and card_readability_test.dart.
-    for (final path
-        in nativeGameFiles.where((path) => !path.contains('/cards/'))) {
+    // Category answers are a keyboard-driven form, not a game board.
+    // name_animal_object_round_test.dart mounts it and verifies that it fits
+    // without scrolling when possible and remains usable above a keyboard.
+    for (final path in nativeGameFiles.where((path) =>
+        !path.contains('/cards/') && !path.contains('/name_animal_object/'))) {
       final source = File(path).readAsStringSync();
       expect(
         source.contains('SingleChildScrollView('),

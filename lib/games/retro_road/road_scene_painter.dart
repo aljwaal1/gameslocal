@@ -420,175 +420,196 @@ class RoadScenePainter extends CustomPainter {
   }
 
   void _car(
-    Canvas c,
-    RoadSceneGeometry g,
+    Canvas canvas,
+    RoadSceneGeometry geometry,
     double x,
     double y,
     Color body, {
     double lean = 0,
     bool remote = false,
   }) {
-    final center = g.project(x, y);
-    final size = g.carSize(y);
-    final w = size.width, h = size.height;
-    c.save();
-    c.translate(center.dx, center.dy);
-    c.drawOval(
-      Rect.fromCenter(
-        center: Offset(w * .06, h * .08),
-        width: w * 1.18,
-        height: h * .94,
-      ),
-      Paint()
-        ..color = const Color(0xFF0A1821).withValues(alpha: .32)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * .1),
+    final width = geometry.carSize(y).width;
+    final safeLean = lean.isFinite ? lean.clamp(-.065, .065).toDouble() : 0.0;
+    final camera = _CarCamera(
+      contact: geometry.project(x, y),
+      width: width,
+      // Slight lane-relative view angle plus continuous chassis movement.
+      yaw: ((.5 - x) * .46 + safeLean * 2.8).clamp(-.36, .36),
+      roll: safeLean * 1.35,
     );
-    c.rotate(lean.clamp(-.065, .065));
-    for (final side in [-1, 1]) {
-      for (final axle in [-.28, .29]) {
-        c.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromCenter(
-              center: Offset(side * w * .46, h * axle),
-              width: w * .18,
-              height: h * .20,
-            ),
-            Radius.circular(w * .055),
-          ),
-          Paint()..color = const Color(0xFF15202B),
-        );
-        c.drawLine(
-          Offset(side * w * .49, h * axle - h * .065),
-          Offset(side * w * .49, h * axle + h * .065),
+    final shadow = <_CarPoint>[
+      for (var i = 0; i < 16; i++)
+        (
+          x: .62 * math.cos(i * math.pi / 8) + .075,
+          z: 1.38 * math.sin(i * math.pi / 8) - .07,
+          h: 0.0,
+        ),
+    ];
+    canvas.drawPath(
+      camera.face(shadow, onGround: true),
+      Paint()
+        ..color = const Color(0x7309121B)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, width * .09),
+    );
+
+    void polygon(List<_CarPoint> points, Color color,
+        {List<Color>? lighting, Color? edge}) {
+      final face = camera.face(points);
+      final paint = Paint()..color = color;
+      if (lighting != null) {
+        final bounds = face.getBounds();
+        if (bounds.width > 0 && bounds.height > 0) {
+          paint.shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: lighting,
+          ).createShader(bounds);
+        }
+      }
+      canvas.drawPath(face, paint);
+      if (edge != null) {
+        canvas.drawPath(
+          face,
           Paint()
-            ..color = const Color(0xFF74808A)
-            ..strokeWidth = w * .028,
+            ..color = edge
+            ..style = PaintingStyle.stroke
+            ..strokeJoin = StrokeJoin.round
+            ..strokeWidth = math.max(.28, width * .018),
         );
       }
     }
-    final shell = Path()
-      ..moveTo(-w * .29, -h * .5)
-      ..cubicTo(-w * .43, -h * .47, -w * .46, -h * .23, -w * .46, 0)
-      ..lineTo(-w * .45, h * .36)
-      ..quadraticBezierTo(-w * .43, h * .49, -w * .30, h * .5)
-      ..lineTo(w * .30, h * .5)
-      ..quadraticBezierTo(w * .43, h * .49, w * .45, h * .36)
-      ..lineTo(w * .46, 0)
-      ..cubicTo(w * .46, -h * .23, w * .43, -h * .47, w * .29, -h * .5)
-      ..close();
-    final carBounds = Rect.fromCenter(center: Offset.zero, width: w, height: h);
-    c.drawPath(
-      shell,
-      Paint()
-        ..shader = LinearGradient(
-          colors: [
-            Color.lerp(body, Colors.black, .3)!,
-            body,
-            Color.lerp(body, Colors.white, .3)!,
-            body,
-            Color.lerp(body, Colors.black, .25)!,
-          ],
-          stops: const [0, .22, .44, .72, 1],
-        ).createShader(carBounds),
+
+    Color shade(double amount) => Color.lerp(body, Colors.black, amount)!;
+    Color light(double amount) => Color.lerp(body, Colors.white, amount)!;
+    const seam = Color(0x660C1A28);
+    final farSide = camera.yaw > 0 ? -1.0 : 1.0;
+    for (final side in [farSide, -farSide]) {
+      for (final z in [.74, -.79]) {
+        List<_CarPoint> tire(double edgeX, double radius) => [
+              for (var i = 0; i < 14; i++)
+                (
+                  x: edgeX,
+                  z: z + radius * math.cos(i * 2 * math.pi / 14),
+                  h: .19 + radius * math.sin(i * 2 * math.pi / 14),
+                ),
+            ];
+        polygon(tire(side * .435, .189), const Color(0xFF0B151D));
+        polygon(tire(side * .553, .189), const Color(0xFF172531),
+            lighting: const [Color(0xFF364552), Color(0xFF080D14)]);
+        polygon(tire(side * .557, .104), const Color(0xFF667782),
+            lighting: const [Color(0xFFA8BBC7), Color(0xFF2C3946)]);
+        polygon(tire(side * .559, .041), const Color(0xFFB8CCD7));
+      }
+    }
+
+    final lower = _CarCamera.bodyRing(
+      side: .52,
+      corner: .41,
+      nose: 1.13,
+      tail: -1.17,
+      height: .11,
     );
-    c.drawPath(
-      shell,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(.5, w * .018)
-        ..color = Colors.white.withValues(alpha: .24),
+    final deck = _CarCamera.bodyRing(
+      side: .49,
+      corner: .36,
+      nose: 1.13,
+      tail: -1.17,
+      height: .43,
     );
-    final glass = Path()
-      ..moveTo(-w * .30, -h * .235)
-      ..quadraticBezierTo(0, -h * .30, w * .30, -h * .235)
-      ..lineTo(w * .255, -h * .055)
-      ..quadraticBezierTo(0, -h * .095, -w * .255, -h * .055)
-      ..close();
-    c.drawPath(
-      glass,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFC1E0E9), Color(0xFF213C54)],
-        ).createShader(carBounds),
-    );
-    final roof = RRect.fromRectAndRadius(
-      Rect.fromLTRB(-w * .265, -h * .045, w * .265, h * .20),
-      Radius.circular(w * .07),
-    );
-    c.drawRRect(roof, Paint()..color = Color.lerp(body, Colors.white, .12)!);
-    final rear = Path()
-      ..moveTo(-w * .265, h * .23)
-      ..lineTo(w * .265, h * .23)
-      ..lineTo(w * .32, h * .36)
-      ..quadraticBezierTo(0, h * .39, -w * .32, h * .36)
-      ..close();
-    c.drawPath(rear, Paint()..color = const Color(0xFF253E50));
-    c.drawLine(
-      Offset(-w * .17, -h * .38),
-      Offset(w * .20, -h * .38),
-      Paint()
-        ..strokeWidth = w * .024
-        ..color = Colors.white.withValues(alpha: .4),
-    );
-    c.drawLine(
-      Offset(-w * .22, -h * .21),
-      Offset(w * .1, -h * .12),
-      Paint()
-        ..strokeWidth = w * .033
-        ..color = Colors.white.withValues(alpha: .3),
-    );
-    for (final side in [-1, 1]) {
-      c.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: Offset(side * w * .295, -h * .405),
-            width: w * .20,
-            height: h * .055,
-          ),
-          Radius.circular(w * .04),
-        ),
-        Paint()..color = const Color(0xFFFFF2C7),
-      );
-      c.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: Offset(side * w * .31, h * .405),
-            width: w * .18,
-            height: h * .04,
-          ),
-          Radius.circular(w * .02),
-        ),
-        Paint()..color = const Color(0xFFEC5658),
-      );
-      c.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: Offset(side * w * .49, -h * .075),
-            width: w * .12,
-            height: h * .055,
-          ),
-          Radius.circular(w * .025),
-        ),
-        Paint()..color = body,
+    // The chassis deck is made from the same bevelled solid as its side and
+    // rear faces. Every visible detail uses the camera, not a screen sticker.
+    for (final edge in [0, 1, 2, 3, 5, 6, 7]) {
+      final next = (edge + 1) % deck.length;
+      polygon([
+        lower[edge],
+        lower[next],
+        deck[next],
+        deck[edge]
+      ], shade(edge <= 2 ? .39 : .26), edge: seam);
+    }
+    polygon(deck, body, lighting: [light(.23), body, shade(.09)], edge: seam);
+    polygon([lower[4], lower[5], deck[5], deck[4]], shade(.28),
+        lighting: [body, shade(.53)], edge: seam);
+
+    _CarPoint p(double x, double z, double h) => (x: x, z: z, h: h);
+    const glass = Color(0xFF213C52);
+    final cabinBase = [
+      p(-.39, .87, .437),
+      p(.39, .87, .437),
+      p(.39, -.47, .437),
+      p(-.39, -.47, .437),
+    ];
+    final cabinTop = [
+      p(-.285, .48, .82),
+      p(.285, .48, .82),
+      p(.31, .035, .82),
+      p(-.31, .035, .82),
+    ];
+    for (final edge in [1, 3, 0, 2]) {
+      final next = (edge + 1) % 4;
+      polygon(
+        [cabinBase[edge], cabinBase[next], cabinTop[next], cabinTop[edge]],
+        glass,
+        lighting: edge == 0
+            ? const [Color(0xFFB7DCEB), Color(0xFF18354C)]
+            : const [Color(0xFF5C8496), Color(0xFF152A3E)],
+        edge: light(.16),
       );
     }
-    c.drawLine(
-      Offset(-w * .26, h * .46),
-      Offset(w * .26, h * .46),
-      Paint()
-        ..color = const Color(0xFF283849)
-        ..strokeWidth = w * .045,
+    polygon(cabinTop, body, lighting: [light(.42), shade(.04)], edge: seam);
+    polygon(
+      [
+        p(-.22, .39, .823),
+        p(.15, .39, .823),
+        p(.11, .33, .823),
+        p(-.19, .33, .823)
+      ],
+      const Color(0x68ECFAFF),
+    );
+
+    final rearPanel = [
+      p(-.333, -1.174, .37),
+      p(.333, -1.174, .37),
+      p(.384, -1.174, .20),
+      p(-.384, -1.174, .20),
+    ];
+    polygon(rearPanel, const Color(0xFF182933));
+    for (final side in [-1, 1]) {
+      final s = side.toDouble();
+      polygon(
+        [
+          p(s * .105, -1.177, .356),
+          p(s * .328, -1.177, .356),
+          p(s * .351, -1.177, .262),
+          p(s * .120, -1.177, .262),
+        ],
+        const Color(0xFFFF5354),
+        lighting: const [Color(0xFFFFA18D), Color(0xFFC62643)],
+      );
+      polygon(
+        [
+          p(s * .12, 1.134, .37),
+          p(s * .32, 1.134, .37),
+          p(s * .35, 1.134, .29),
+          p(s * .12, 1.134, .29),
+        ],
+        dark ? const Color(0xFFFFEDB1) : const Color(0xFFF9E6C6),
+      );
+    }
+    polygon(
+      [
+        p(-.25, -1.178, .18),
+        p(.25, -1.178, .18),
+        p(.22, -1.178, .135),
+        p(-.22, -1.178, .135)
+      ],
+      const Color(0xFF8194A0),
     );
     if (remote) {
-      c.drawCircle(
-        Offset(0, h * .1),
-        w * .075,
-        Paint()..color = const Color(0xFFFFEDD3),
-      );
+      final roofBadge = camera.project(p(0, .22, .824));
+      canvas.drawCircle(
+          roofBadge, width * .064, Paint()..color = const Color(0xFFFFECCF));
     }
-    c.restore();
   }
 
   void _atmosphere(Canvas c, RoadSceneGeometry g, Rect bounds) {
@@ -635,4 +656,62 @@ class RoadScenePainter extends CustomPainter {
     }
     return false;
   }
+}
+
+typedef _CarPoint = ({double x, double z, double h});
+
+/// Pitched perspective camera for the local vehicle mesh, rooted at the
+/// simulation's already projected ground contact. Units are body widths.
+/// No transformations feed back into hit tests, control, or network state.
+class _CarCamera {
+  const _CarCamera({
+    required this.contact,
+    required this.width,
+    required this.yaw,
+    required this.roll,
+  });
+
+  final Offset contact;
+  final double width, yaw, roll;
+
+  Offset project(_CarPoint point, {bool onGround = false}) {
+    final bank = onGround ? 0.0 : roll;
+    final across = point.x * math.cos(bank) - point.h * math.sin(bank);
+    final height = point.h * math.cos(bank) + point.x * math.sin(bank);
+    final x = across * math.cos(yaw) + point.z * math.sin(yaw);
+    final depth = point.z * math.cos(yaw) - across * math.sin(yaw);
+    // Rotate the camera down 34 degrees. Positive depth recedes, making the
+    // nose and far wheels smaller than the rear panel rather than shearing
+    // an orthographic sprite. The ground (0,0,0) projects onto contact.
+    const sinPitch = .5591929035;
+    const cosPitch = .8290375726;
+    const focal = 4.65;
+    final scale = focal / (focal + depth * cosPitch - height * sinPitch);
+    return contact +
+        Offset(x, -depth * sinPitch - height * cosPitch) * width * scale;
+  }
+
+  Path face(List<_CarPoint> points, {bool onGround = false}) => Path()
+    ..addPolygon(
+      [for (final p in points) project(p, onGround: onGround)],
+      true,
+    );
+
+  static List<_CarPoint> bodyRing({
+    required double side,
+    required double corner,
+    required double nose,
+    required double tail,
+    required double height,
+  }) =>
+      [
+        (x: -corner, z: nose, h: height),
+        (x: corner, z: nose, h: height),
+        (x: side, z: nose - .32, h: height),
+        (x: side, z: tail + .21, h: height),
+        (x: corner, z: tail, h: height),
+        (x: -corner, z: tail, h: height),
+        (x: -side, z: tail + .21, h: height),
+        (x: -side, z: nose - .32, h: height),
+      ];
 }

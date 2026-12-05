@@ -124,6 +124,53 @@ void main() {
     expect(calls, isNot(contains('resume')));
     game.hud.dispose();
   });
+  for (final outcome in PenaltyOutcome.values) {
+    test(
+        'actual shot plays one kick at contact and one cue at $outcome arrival',
+        () async {
+      final game = CinematicPenaltyGame(championsMode: false);
+      addTearDown(() {
+        game.onRemove();
+        game.hud.dispose();
+      });
+      game.shoot(aim: const Offset(.4, .4), power: .8, curve: 0);
+      // Exercise the same live shot timeline independently of the result RNG.
+      game.outcome = outcome;
+      int resumes() => calls.where((method) => method == 'resume').length;
+
+      game.update(game.shotDuration * .339);
+      await flush();
+      expect(resumes(), 0);
+      expect(haptics, isEmpty);
+      expect(game.motion.ballFlight, 0);
+
+      game.update(game.shotDuration * .002);
+      await flush();
+      expect(resumes(), 1);
+      expect(haptics, ['HapticFeedbackType.lightImpact']);
+      expect(game.motion.ballFlight, 0);
+
+      game.update(game.shotDuration * .518);
+      await flush();
+      expect(resumes(), 1);
+      expect(game.playerShots, 0);
+      expect(game.motion.ballFlight, lessThan(1));
+
+      game.update(game.shotDuration * .002);
+      await flush();
+      expect(game.motion.ballFlight, 1);
+      expect(game.playerResults.single, outcome);
+      expect(resumes(), 2);
+      expect(haptics, hasLength(2));
+
+      game.update(game.shotDuration * .2);
+      await flush();
+      expect(game.playerShots, 1);
+      expect(resumes(), 2);
+      expect(haptics, hasLength(2));
+    });
+  }
+
   test('actual game pause/resume cancels pending audio before it can start',
       () async {
     stopGate = Completer<void>();

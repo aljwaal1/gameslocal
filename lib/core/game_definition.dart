@@ -11,6 +11,7 @@ class GameCapabilities {
   const GameCapabilities({
     this.robot = false,
     this.sameDevice = false,
+    this.solo = false,
     this.lan = false,
     this.internet = false,
     this.browser = false,
@@ -18,12 +19,13 @@ class GameCapabilities {
 
   final bool robot;
   final bool sameDevice;
+  final bool solo;
   final bool lan;
   final bool internet;
   final bool browser;
 
   bool get hasNetworkMode => lan || internet;
-  bool get hasOfflineMode => robot || sameDevice;
+  bool get hasOfflineMode => robot || sameDevice || solo;
 }
 
 class GameInstructions {

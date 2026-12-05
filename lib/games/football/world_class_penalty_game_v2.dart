@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flame/game.dart';
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/material.dart';
 
 import '../../core/app_settings.dart';
@@ -67,7 +68,9 @@ class _PenaltyShellState extends State<_PenaltyShell> {
   Offset? _dragStart;
   Offset? _dragNow;
   int? _dragEpoch;
+  int? _keeperTapEpoch;
   final _arenaKey = GlobalKey<GameWidgetState<CinematicPenaltyGame>>();
+  final Set<int> _arenaPointers = <int>{};
 
   @override
   void initState() {
@@ -88,6 +91,7 @@ class _PenaltyShellState extends State<_PenaltyShell> {
       _game.hud.dispose();
       _game = CinematicPenaltyGame(championsMode: widget.championsMode);
       _clearDrag();
+      _keeperTapEpoch = null;
     });
   }
 
@@ -115,6 +119,11 @@ class _PenaltyShellState extends State<_PenaltyShell> {
     _dragStart = null;
     _dragNow = null;
     _dragEpoch = null;
+  }
+
+  void _cancelDrag() {
+    _clearDrag();
+    _game.cancelPreview();
   }
 
   @override
@@ -173,58 +182,86 @@ class _PenaltyShellState extends State<_PenaltyShell> {
                 return Stack(
                   fit: StackFit.expand,
                   children: <Widget>[
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onPanStart: (details) {
-                        if (!_game.canShoot) {
-                          return;
+                    Listener(
+                      // Flutter ends an accepted pan when its last tracked
+                      // pointer leaves, even when that pointer was cancelled.
+                      onPointerDown: (event) {
+                        if (event.buttons == kPrimaryButton) {
+                          if (_arenaPointers.isEmpty) {
+                            _keeperTapEpoch =
+                                _game.canDive ? _game._inputEpoch : null;
+                          }
+                          _arenaPointers.add(event.pointer);
                         }
-                        _dragEpoch = _game._inputEpoch;
-                        _dragStart = details.localPosition;
-                        _dragNow = details.localPosition;
-                        _game.preview(
-                            _aimFromPoint(details.localPosition, size), .55, 0);
                       },
-                      onPanUpdate: (details) {
-                        if (_dragStart == null ||
-                            _dragEpoch != _game._inputEpoch ||
-                            !_game.canShoot) {
-                          return;
+                      onPointerPanZoomStart: (event) =>
+                          _arenaPointers.add(event.pointer),
+                      onPointerUp: (event) =>
+                          _arenaPointers.remove(event.pointer),
+                      onPointerPanZoomEnd: (event) =>
+                          _arenaPointers.remove(event.pointer),
+                      onPointerCancel: (event) {
+                        if (_arenaPointers.remove(event.pointer) &&
+                            _arenaPointers.isEmpty) {
+                          _keeperTapEpoch = null;
+                          _cancelDrag();
                         }
-                        _dragNow = details.localPosition;
-                        final shot = _swipeShot(size);
-                        _game.preview(shot.aim, shot.power, shot.curve);
                       },
-                      onPanEnd: (_) {
-                        if (_dragStart == null ||
-                            _dragNow == null ||
-                            _dragEpoch != _game._inputEpoch ||
-                            !_game.canShoot) {
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onPanStart: (details) {
+                          if (!_game.canShoot) {
+                            return;
+                          }
+                          _dragEpoch = _game._inputEpoch;
+                          _dragStart = details.localPosition;
+                          _dragNow = details.localPosition;
+                          _game.preview(
+                              _aimFromPoint(details.localPosition, size),
+                              .55,
+                              0);
+                        },
+                        onPanUpdate: (details) {
+                          if (_dragStart == null ||
+                              _dragEpoch != _game._inputEpoch ||
+                              !_game.canShoot) {
+                            return;
+                          }
+                          _dragNow = details.localPosition;
+                          final shot = _swipeShot(size);
+                          _game.preview(shot.aim, shot.power, shot.curve);
+                        },
+                        onPanEnd: (_) {
+                          if (_dragStart == null ||
+                              _dragNow == null ||
+                              _dragEpoch != _game._inputEpoch ||
+                              !_game.canShoot) {
+                            _clearDrag();
+                            return;
+                          }
+                          // Use the last shown preview. The HUD may have
+                          // reflowed the field between this event and the drag.
+                          _game.shoot(
+                            aim: _game.aim,
+                            power: _game.power,
+                            curve: _game.curve,
+                          );
                           _clearDrag();
-                          return;
-                        }
-                        // Use the last shown preview. The HUD may have
-                        // reflowed the field between this event and the drag.
-                        _game.shoot(
-                          aim: _game.aim,
-                          power: _game.power,
-                          curve: _game.curve,
-                        );
-                        _clearDrag();
-                      },
-                      onPanCancel: () {
-                        _clearDrag();
-                        _game.cancelPreview();
-                      },
-                      onTapDown: (details) {
-                        if (!_game.canDive) {
-                          return;
-                        }
-                        _game.chooseDive(
-                            _aimFromPoint(details.localPosition, size));
-                      },
-                      child: GameWidget<CinematicPenaltyGame>(
-                          key: _arenaKey, game: _game),
+                        },
+                        onPanCancel: _cancelDrag,
+                        onTapCancel: () => _keeperTapEpoch = null,
+                        onTapUp: (details) {
+                          final epoch = _keeperTapEpoch;
+                          _keeperTapEpoch = null;
+                          if (!_game.canDive || epoch != _game._inputEpoch) {
+                            return;
+                          }
+                          _game.chooseDive(
+                              _aimFromPoint(details.localPosition, size));
+                        },
+                        child: GameWidget<CinematicPenaltyGame>(
+                            key: _arenaKey, game: _game),
+                      ),
                     ),
                   ],
                 );

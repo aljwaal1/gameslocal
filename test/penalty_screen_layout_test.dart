@@ -129,6 +129,98 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+  testWidgets('local secondary cancellation preserves the ongoing drag',
+      (tester) async {
+    await tester
+        .pumpWidget(const MaterialApp(home: ProPenaltyShootoutGameScreen()));
+    await tester.pump();
+    final field = find.byType(GameWidget<CinematicPenaltyGame>);
+    final game =
+        (tester.widget(field) as GameWidget<CinematicPenaltyGame>).game!;
+    final start = tester.getCenter(field);
+    final primary = await tester.startGesture(start, pointer: 1);
+    await primary.moveBy(const Offset(30, -70));
+    final secondary = await tester.startGesture(start, pointer: 2);
+    await secondary.cancel();
+    await tester.pump();
+    expect(game.phase, PenaltyPhase.aiming);
+
+    await primary.moveBy(const Offset(-35, -65));
+    await primary.up();
+    await tester.pump();
+    expect(game.phase, PenaltyPhase.flying);
+    game.update(game.shotDuration * .9);
+    expect(game.playerShots, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final pauseWhileHeld in [false, true]) {
+    testWidgets(
+        'keeper acts only on a fresh completed tap (pause=$pauseWhileHeld)',
+        (tester) async {
+      await tester
+          .pumpWidget(const MaterialApp(home: ProPenaltyShootoutGameScreen()));
+      await tester.pump();
+      final field = find.byType(GameWidget<CinematicPenaltyGame>);
+      final game =
+          (tester.widget(field) as GameWidget<CinematicPenaltyGame>).game!;
+      game.shoot(aim: const Offset(.4, .4), power: .8, curve: 0);
+      game.update(game.shotDuration * .9);
+      game.update(1.3);
+      await tester.pump();
+      expect(game.phase, PenaltyPhase.saving);
+
+      final position = tester.getCenter(field);
+      final stale = await tester.startGesture(position);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(game.phase, PenaltyPhase.saving,
+          reason: 'touch-down alone is not a completed keeper selection');
+      if (pauseWhileHeld) {
+        game.pauseEngine();
+        game.resumeEngine();
+        await stale.up();
+      } else {
+        await stale.cancel();
+      }
+      await tester.pump();
+      expect(game.phase, PenaltyPhase.saving);
+      expect(game.robotShots, 0);
+
+      await tester.tapAt(position);
+      expect(game.phase, PenaltyPhase.flying);
+      game.update(game.shotDuration * .9);
+      expect(game.robotShots, 1);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('a cancelled local drag never takes a shot', (tester) async {
+    await tester
+        .pumpWidget(const MaterialApp(home: ProPenaltyShootoutGameScreen()));
+    await tester.pump();
+    final field = find.byType(GameWidget<CinematicPenaltyGame>);
+    final game =
+        (tester.widget(field) as GameWidget<CinematicPenaltyGame>).game!;
+    final start = tester.getCenter(field);
+    final cancelled = await tester.startGesture(start);
+    await cancelled.moveBy(const Offset(30, -70));
+    await cancelled.moveBy(const Offset(20, -40));
+    await tester.pump();
+    await cancelled.cancel();
+    await tester.pump();
+    expect(game.phase, PenaltyPhase.aiming);
+    expect(game.playerShots, 0);
+
+    final fresh = await tester.startGesture(start);
+    await fresh.moveBy(const Offset(-35, -65));
+    await fresh.up();
+    await tester.pump();
+    expect(game.phase, PenaltyPhase.flying);
+    game.update(game.shotDuration * .9);
+    expect(game.playerShots, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
       'restart and removing the actual game widget cancel an active shot safely',
       (tester) async {

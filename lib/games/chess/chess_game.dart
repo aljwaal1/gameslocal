@@ -29,6 +29,7 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
   final AppSettingsController settings = AppSettingsController.instance;
   final Random random = Random();
   StreamSubscription<NetworkMessage>? _networkSubscription;
+  Timer? _botTimer;
   late List<ChessPiece?> board;
   ChessSide turn = ChessSide.white;
   int? selected;
@@ -63,11 +64,13 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
 
   @override
   void dispose() {
+    _cancelBotMove();
     _networkSubscription?.cancel();
     super.dispose();
   }
 
   void _newGame() {
+    _cancelBotMove();
     const blackBack = ['♜', '♞', '♝', '♛', '♚', '♝', '♞', '♜'];
     const whiteBack = ['♖', '♘', '♗', '♕', '♔', '♗', '♘', '♖'];
     board = List<ChessPiece?>.filled(64, null);
@@ -88,7 +91,6 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
     blackLeftRookMoved = false;
     blackRightRookMoved = false;
     moveCount = 0;
-    botThinking = false;
     selected = null;
     targets = <int>[];
     message = isNetworkGame && !isHost ? 'بانتظار نقلة الأبيض' : 'دور الأبيض';
@@ -160,7 +162,7 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
     }
     setState(() {});
     if (playVsBot && turn == ChessSide.black && !_gameFinished) {
-      unawaited(_runBotMove());
+      _scheduleBotMove();
     }
   }
 
@@ -179,9 +181,7 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
       message = 'تعادل — لا توجد نقلة قانونية';
       GameFeedback.tap(GameAudioTheme.chess);
     } else {
-      message = checked
-          ? (turn == ChessSide.white ? 'كش على الأبيض' : 'كش على الأسود')
-          : (turn == ChessSide.white ? 'دور الأبيض' : 'دور الأسود');
+      message = _turnMessage(checked);
       GameFeedback.move(GameAudioTheme.chess);
     }
   }
@@ -203,43 +203,63 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
     }
   }
 
+  String _turnMessage(bool checked) {
+    final side = turn == ChessSide.white ? 'الأبيض' : 'الأسود';
+    return checked ? 'كش على $side' : 'دور $side';
+  }
+
   void _undo() {
-    if (history.isEmpty) return;
+    if (history.isEmpty || isNetworkGame) return;
+    _cancelBotMove();
     setState(() {
-      board = history.removeLast();
-      turn = turnHistory.removeLast();
-      final rights = castlingHistory.removeLast();
-      whiteKingMoved = rights.whiteKingMoved;
-      blackKingMoved = rights.blackKingMoved;
-      whiteLeftRookMoved = rights.whiteLeftRookMoved;
-      whiteRightRookMoved = rights.whiteRightRookMoved;
-      blackLeftRookMoved = rights.blackLeftRookMoved;
-      blackRightRookMoved = rights.blackRightRookMoved;
-      moveCount = (moveCount - 1).clamp(0, 999).toInt();
+      // Against the robot, return to the last decision the human made.
+      // Undo one ply if the reply is pending, or two if it is on the board.
+      do {
+        board = history.removeLast();
+        turn = turnHistory.removeLast();
+        final rights = castlingHistory.removeLast();
+        whiteKingMoved = rights.whiteKingMoved;
+        blackKingMoved = rights.blackKingMoved;
+        whiteLeftRookMoved = rights.whiteLeftRookMoved;
+        whiteRightRookMoved = rights.whiteRightRookMoved;
+        blackLeftRookMoved = rights.blackLeftRookMoved;
+        blackRightRookMoved = rights.blackRightRookMoved;
+      } while (playVsBot && turn == ChessSide.black && history.isNotEmpty);
+      moveCount = history.length;
       selected = null;
       targets = <int>[];
-      message = turn == ChessSide.white ? 'دور الأبيض' : 'دور الأسود';
+      message = _turnMessage(_isKingInCheck(turn));
     });
     GameFeedback.tap(GameAudioTheme.chess);
   }
 
-  Future<void> _runBotMove() async {
+  void _cancelBotMove() {
+    _botTimer?.cancel();
+    _botTimer = null;
+    botThinking = false;
+  }
+
+  void _scheduleBotMove() {
+    _cancelBotMove();
     setState(() {
       botThinking = true;
       message = "الروبوت (${settings.botDifficultyTextFor('chess')}) يفكر...";
     });
-    await Future<void>.delayed(const Duration(milliseconds: 520));
-    if (!mounted || turn != ChessSide.black || _gameFinished) return;
-    final moves = _allMoves(ChessSide.black);
-    if (moves.isEmpty) {
+    _botTimer = Timer(const Duration(milliseconds: 520), () {
+      _botTimer = null;
+      if (!mounted || !playVsBot || turn != ChessSide.black || _gameFinished) {
+        return;
+      }
+      final moves = _allMoves(ChessSide.black);
       botThinking = false;
-      _updateStatus();
-      setState(() {});
-      return;
-    }
-    final chosen = _chooseBotMove(moves);
-    botThinking = false;
-    _makeMove(chosen.$1, chosen.$2, notifyPeer: false);
+      if (moves.isEmpty) {
+        _updateStatus();
+        setState(() {});
+        return;
+      }
+      final chosen = _chooseBotMove(moves);
+      _makeMove(chosen.$1, chosen.$2, notifyPeer: false);
+    });
   }
 
   List<(int, int)> _allMoves(ChessSide side) {
@@ -511,8 +531,7 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
                 playVsBot ? Icons.smart_toy_rounded : Icons.people_rounded),
           ),
         IconButton(
-            onPressed:
-                history.isEmpty || isNetworkGame || playVsBot ? null : _undo,
+            onPressed: history.isEmpty || isNetworkGame ? null : _undo,
             tooltip: 'تراجع',
             icon: const Icon(Icons.undo)),
         IconButton(
@@ -527,9 +546,12 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
             child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(message,
-                      style: const TextStyle(
-                          fontSize: 18, fontWeight: FontWeight.bold)),
+                  Expanded(
+                    child: Text(message,
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(width: 8),
                   Chip(label: Text('نقلة $moveCount'))
                 ])),
         if (playVsBot && !isNetworkGame)

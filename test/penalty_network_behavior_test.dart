@@ -125,6 +125,58 @@ void main() {
     await tester.pump();
   }
 
+  for (final kind in NetworkConnectionKind.values) {
+    testWidgets('$kind cancelled shot drag does not lock the next gesture',
+        (tester) async {
+      final core = _Core(LocalNetworkMode.host, kind);
+      addTearDown(core.dispose);
+      await mount(tester, core);
+      final area = tester.getRect(field());
+      final cancelled = await tester.startGesture(
+          area.topLeft + Offset(area.width * .5, area.height * .8));
+      await cancelled.moveBy(const Offset(0, -24));
+      await cancelled
+          .moveTo(area.topLeft + Offset(area.width * .7, area.height * .3));
+      await tester.pump();
+      await cancelled.cancel();
+      await tester.pump();
+
+      expect(core.sent, isEmpty);
+      expect(resultCount(), 0);
+      await shoot(tester);
+      expect(core.sent, hasLength(1),
+          reason: 'a cancelled gesture must release the aiming state');
+      expect(core.sent.single['turn'], 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final kind in NetworkConnectionKind.values) {
+    testWidgets('$kind secondary cancellation preserves the ongoing drag',
+        (tester) async {
+      final core = _Core(LocalNetworkMode.host, kind);
+      addTearDown(core.dispose);
+      await mount(tester, core);
+      final area = tester.getRect(field());
+      final primary = await tester.startGesture(
+          area.topLeft + Offset(area.width * .5, area.height * .8),
+          pointer: 1);
+      await primary.moveBy(const Offset(0, -28));
+      final secondary = await tester.startGesture(area.center, pointer: 2);
+      await secondary.cancel();
+      await tester.pump();
+      expect(core.sent, isEmpty);
+
+      await primary
+          .moveTo(area.topLeft + Offset(area.width * .3, area.height * .25));
+      await primary.up();
+      await tester.pump();
+      expect(core.sent, hasLength(1));
+      expect(core.sent.single['turn'], 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('host rejects an unsolicited remote shot for its own turn',
       (tester) async {
     final core = _Core(LocalNetworkMode.host, NetworkConnectionKind.local);

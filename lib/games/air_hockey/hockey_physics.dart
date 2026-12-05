@@ -157,15 +157,32 @@ class HockeyPhysics {
     required Offset velocity,
     required Offset normal,
     double restitution = .94,
+  }) =>
+      resolveWallCollision(
+        velocity: velocity,
+        normal: normal,
+        restitution: restitution,
+      ).velocity;
+
+  static ({Offset velocity, bool struck}) resolveWallCollision({
+    required Offset velocity,
+    required Offset normal,
+    double restitution = .94,
   }) {
     final current = limitVelocity(velocity);
-    if (normal.distance < 1e-8) return current;
-    final n = normal / normal.distance;
+    final length = normal.distance;
+    if (!length.isFinite || length < 1e-8) {
+      return (velocity: current, struck: false);
+    }
+    final n = normal / length;
     final approach = _dot(current, n);
-    return approach >= 0
-        ? current
-        : limitVelocity(
-            current - n * ((1 + restitution.clamp(0.0, 1.0)) * approach));
+    if (approach >= 0) return (velocity: current, struck: false);
+    return (
+      velocity: limitVelocity(
+        current - n * ((1 + restitution.clamp(0.0, 1.0)) * approach),
+      ),
+      struck: true,
+    );
   }
 
   static double _dot(Offset a, Offset b) => a.dx * b.dx + a.dy * b.dy;

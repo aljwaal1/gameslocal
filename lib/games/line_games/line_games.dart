@@ -228,8 +228,8 @@ document.getElementById('joinBtn').addEventListener('click',()=>{
   };
 });
 
-canvas.addEventListener('pointerdown',(event)=>{
-  if(!ws||state.turnId!==id)return;
+canvas.addEventListener('click',(event)=>{
+  if(!ws||state.finished||state.turnId!==id)return;
   const rect=canvas.getBoundingClientRect();
   const px=(event.clientX-rect.left)*700/rect.width;
   const py=(event.clientY-rect.top)*700/rect.height;
@@ -269,7 +269,9 @@ function draw(){
   const turnPlayer=(state.players||[]).find(p=>p.id===state.turnId);
   const status=document.getElementById('status');
   status.className='turn';
-  if(turnPlayer){
+  if(state.finished){
+    status.textContent=state.message||'انتهت المباراة';
+  }else if(turnPlayer){
     status.innerHTML=`الدور: <span class="turn-name" style="color:\${turnPlayer.color||'#6f2dbd'}">\${turnPlayer.name}</span>`;
   }else{
     status.textContent=state.message||'';
@@ -346,7 +348,9 @@ class _LineGameScreenState extends State<LineGameScreen> {
   String _webUrl = '';
   bool _showNetworkQrLobby = true;
   bool _resultSoundPlayed = false;
-  bool _botThinking = false;
+  Timer? _botMoveTimer;
+  final Map<String, String> _synchronizedPlayerNames = <String, String>{};
+  String? _authoritativeResultMessage;
   int _turnIndex = 0;
 
   bool get _isOffline => widget.networkCore == null;
@@ -543,12 +547,16 @@ class _LineGameScreenState extends State<LineGameScreen> {
       final index = (message.payload['index'] as num?)?.toInt() ?? -1;
       _processMove(message.senderId, index);
     } else if (action == 'line_state' && !_isHost) {
-      _applyState(message.payload);
+      final players =
+          widget.networkCore?.state.players ?? const <LocalPlayer>[];
+      final knownHost = players
+          .any((player) => player.isHost && player.id == message.senderId);
+      _applyState(message.payload, fromKnownHost: knownHost);
     }
   }
 
   void _requestMove(int index) {
-    if (_turnId != _myId || index < 0) return;
+    if (_isBoardFull || _turnId != _myId || index < 0) return;
 
     if (_isHost) {
       _processMove(_myId, index);
@@ -564,7 +572,7 @@ class _LineGameScreenState extends State<LineGameScreen> {
   }
 
   void _processMove(String playerId, int index) {
-    if (!_isHost || playerId != _turnId || index < 0) return;
+    if (!_isHost || _isBoardFull || playerId != _turnId || index < 0) return;
 
     var gained = 0;
     final players = _players;
@@ -604,15 +612,11 @@ class _LineGameScreenState extends State<LineGameScreen> {
   }
 
   void _scheduleBotMove() {
-    if (_botThinking || _turnId != 'bot' || _isBoardFull) return;
-    _botThinking = true;
-    Future<void>.delayed(const Duration(milliseconds: 520), () {
-      if (!mounted || _turnId != 'bot' || _isBoardFull) {
-        _botThinking = false;
-        return;
-      }
+    if (_botMoveTimer != null || _turnId != 'bot' || _isBoardFull) return;
+    _botMoveTimer = Timer(const Duration(milliseconds: 520), () {
+      _botMoveTimer = null;
+      if (!mounted || _turnId != 'bot' || _isBoardFull) return;
       final index = _chooseBotMove();
-      _botThinking = false;
       if (index >= 0) _processMove('bot', index);
     });
   }
@@ -739,6 +743,23 @@ class _LineGameScreenState extends State<LineGameScreen> {
         .toSet();
   }
 
+  String _resultMessage(List<Map<String, String>> players) {
+    final winners = _winnerIds;
+    if (winners.length > 1) return 'تعادل';
+    if (winners.isEmpty) return 'انتهت المباراة';
+    final winner = winners.single;
+    if (_isOffline && winner == _myId) return 'فزت';
+    final snapshotName = _synchronizedPlayerNames[winner];
+    if (snapshotName != null) return 'فاز $snapshotName';
+    for (final player in players) {
+      final name = player['name'];
+      if (winner == player['id'] && name != null && name.isNotEmpty) {
+        return 'فاز $name';
+      }
+    }
+    return _authoritativeResultMessage ?? 'انتهت المباراة';
+  }
+
   void _playResultSound() {
     if (_resultSoundPlayed) return;
     _resultSoundPlayed = true;
@@ -816,7 +837,11 @@ class _LineGameScreenState extends State<LineGameScreen> {
       'turnId': _turnId,
       'turnIndex': _turnIndex,
       'finished': _isBoardFull,
-      'message': players.length < 2 ? 'بانتظار لاعب آخر' : 'الدور: $turnName',
+      'message': _isBoardFull
+          ? _resultMessage(players)
+          : players.length < 2
+              ? 'بانتظار لاعب آخر'
+              : 'الدور: $turnName',
       'players': serializedPlayers,
       'scores': _scores,
       'points': List<Map<String, dynamic>>.generate(
@@ -861,12 +886,13 @@ class _LineGameScreenState extends State<LineGameScreen> {
     );
   }
 
-  void _applyState(Map<String, dynamic> state) {
+  void _applyState(Map<String, dynamic> state, {required bool fromKnownHost}) {
     final int previousTotal =
         _scores.values.fold(0, (int sum, int score) => sum + score);
     final rawPlayers = state['players'] as List<dynamic>? ?? const [];
     final playerIds = <String>[];
     final parsedScores = <String, int>{};
+    final parsedNames = <String, String>{};
 
     for (final item in rawPlayers) {
       if (item is! Map) continue;
@@ -874,6 +900,10 @@ class _LineGameScreenState extends State<LineGameScreen> {
       if (id.isEmpty) continue;
       playerIds.add(id);
       parsedScores[id] = (item['score'] as num?)?.toInt() ?? 0;
+      final name = item['name'];
+      if (name is String && name.trim().isNotEmpty) {
+        parsedNames[id] = name.trim();
+      }
     }
 
     final rawPoints = state['points'] as List<dynamic>? ?? const [];
@@ -922,11 +952,26 @@ class _LineGameScreenState extends State<LineGameScreen> {
       }
     }
 
+    final message = state['message'];
+    final winnerMessage = message is String &&
+            message.startsWith('فاز ') &&
+            message.trim().length > 4
+        ? message.trim()
+        : null;
     setState(() {
       _turnIndex = (state['turnIndex'] as num?)?.toInt() ?? 0;
       _scores
         ..clear()
         ..addAll(parsedScores);
+      _synchronizedPlayerNames
+        ..clear()
+        ..addAll(parsedNames);
+      // Older hosts send a turn label even at the end. Prefer the
+      // authoritative score/roster and only use a genuine outcome fallback.
+      _authoritativeResultMessage =
+          fromKnownHost && state['finished'] == true && _isBoardFull
+              ? winnerMessage
+              : null;
     });
     if (state['finished'] == true) {
       _playResultSound();
@@ -941,8 +986,8 @@ class _LineGameScreenState extends State<LineGameScreen> {
     }
   }
 
-  void _handleTap(TapDownDetails details, BoxConstraints constraints) {
-    if (_turnId != _myId) return;
+  void _handleTap(TapUpDetails details, BoxConstraints constraints) {
+    if (_isBoardFull || _turnId != _myId) return;
 
     final side = math.min(constraints.maxWidth, constraints.maxHeight);
     if (side <= 0) return;
@@ -989,6 +1034,7 @@ class _LineGameScreenState extends State<LineGameScreen> {
 
   @override
   void dispose() {
+    _botMoveTimer?.cancel();
     _networkSubscription?.cancel();
     _webPlayersSubscription?.cancel();
     _webEventsSubscription?.cancel();
@@ -1101,7 +1147,7 @@ class _LineGameScreenState extends State<LineGameScreen> {
                     math.min(constraints.maxWidth, constraints.maxHeight);
                 return Center(
                   child: GestureDetector(
-                    onTapDown: (details) => _handleTap(details, constraints),
+                    onTapUp: (details) => _handleTap(details, constraints),
                     child: CustomPaint(
                       size: Size.square(side),
                       painter: _LinePainter(
@@ -1125,6 +1171,16 @@ class _LineGameScreenState extends State<LineGameScreen> {
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
             child: Builder(
               builder: (context) {
+                if (_isBoardFull) {
+                  return Text(
+                    _resultMessage(players),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                    ),
+                  );
+                }
                 if (players.length < 2) {
                   return const Text(
                     'بانتظار لاعب آخر',

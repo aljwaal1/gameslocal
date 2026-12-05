@@ -34,6 +34,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       topContact = false;
   bool goalFlash = false;
   String goalEffect = '';
+  Timer? _goalFlashTimer;
   StreamSubscription<NetworkMessage>? networkSub;
   int syncTick = 0;
   Size fieldSize = const Size(360, 720);
@@ -71,6 +72,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
 
   @override
   void dispose() {
+    _goalFlashTimer?.cancel();
     networkSub?.cancel();
     clock.dispose();
     super.dispose();
@@ -112,11 +114,19 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
     }
 
     const radius = .042;
+    var wallImpact = false;
+    void reflect(Offset inwardNormal) {
+      final hit = HockeyPhysics.resolveWallCollision(
+        velocity: _pixels(v),
+        normal: inwardNormal,
+      );
+      v = _normalized(hit.velocity);
+      wallImpact = wallImpact || hit.struck;
+    }
+
     if (p.dx < radius || p.dx > 1 - radius) {
-      v = _normalized(HockeyPhysics.reflectWall(
-          velocity: _pixels(v), normal: Offset(p.dx < radius ? 1 : -1, 0)));
+      reflect(Offset(p.dx < radius ? 1 : -1, 0));
       p = Offset(p.dx.clamp(radius, 1 - radius), p.dy);
-      GameFeedback.move(GameAudioTheme.hockey);
     }
     final inGoal = p.dx > .31 && p.dx < .69;
     for (final post in const [
@@ -130,17 +140,16 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       v = hit.velocity;
     }
     if (!inGoal && p.dy < radius) {
-      v = _normalized(HockeyPhysics.reflectWall(
-          velocity: _pixels(v), normal: const Offset(0, 1)));
+      reflect(const Offset(0, 1));
       p = Offset(p.dx, radius);
-      GameFeedback.move(GameAudioTheme.hockey);
     }
     if (!inGoal && p.dy > 1 - radius) {
-      v = _normalized(HockeyPhysics.reflectWall(
-          velocity: _pixels(v), normal: const Offset(0, -1)));
+      reflect(const Offset(0, -1));
       p = Offset(p.dx, 1 - radius);
-      GameFeedback.move(GameAudioTheme.hockey);
     }
+    // Position correction alone is silent. If both wall normals are hit in
+    // this frame, emit one wall cue for the corner impact.
+    if (wallImpact) GameFeedback.move(GameAudioTheme.hockey);
 
     final lower = _collide(bottom, p, bottomVelocity, bottomContact, v);
     p = lower.position;
@@ -252,7 +261,9 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       final nextBottom =
           (m.payload['topScore'] as num?)?.toInt() ?? bottomScore;
       final nextTop = (m.payload['bottomScore'] as num?)?.toInt() ?? topScore;
-      final scored = nextBottom != bottomScore || nextTop != topScore;
+      final scoreReset = nextBottom < bottomScore || nextTop < topScore;
+      final scored =
+          !scoreReset && (nextBottom > bottomScore || nextTop > topScore);
       final localScored = nextBottom > bottomScore;
       setState(() {
         puck = Offset.lerp(puck, Offset(px, 1 - py), .58)!;
@@ -261,27 +272,35 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
         bottomScore = nextBottom;
         topScore = nextTop;
         playing = m.payload['playing'] != false;
-        if (scored) {
-          goalEffect = localScored ? 'هدف لك!' : 'هدف للخصم!';
-          goalFlash = true;
-        }
+        if (scoreReset) _clearGoalFlash();
+        if (scored) _showGoalFlash(localScored);
       });
       if (scored) {
         GameFeedback.goal(GameAudioTheme.hockey);
-        Future<void>.delayed(const Duration(milliseconds: 420), () {
-          if (mounted) setState(() => goalFlash = false);
-        });
       }
     }
   }
 
-  void _goal(bool human) {
-    GameFeedback.goal(GameAudioTheme.hockey);
+  void _showGoalFlash(bool human) {
+    _goalFlashTimer?.cancel();
     goalEffect = human ? 'هدف لك!' : 'هدف للخصم!';
     goalFlash = true;
-    Future<void>.delayed(const Duration(milliseconds: 420), () {
+    _goalFlashTimer = Timer(const Duration(milliseconds: 420), () {
+      _goalFlashTimer = null;
       if (mounted) setState(() => goalFlash = false);
     });
+  }
+
+  void _clearGoalFlash() {
+    _goalFlashTimer?.cancel();
+    _goalFlashTimer = null;
+    goalFlash = false;
+    goalEffect = '';
+  }
+
+  void _goal(bool human) {
+    GameFeedback.goal(GameAudioTheme.hockey);
+    _showGoalFlash(human);
     if (bottomScore >= 5 || topScore >= 5) playing = false;
     setState(() {
       puck = Offset(.5, human ? .35 : .65);
@@ -303,6 +322,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       return;
     }
     setState(() {
+      _clearGoalFlash();
       bottomScore = 0;
       topScore = 0;
       playing = true;

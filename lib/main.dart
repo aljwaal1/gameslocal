@@ -199,7 +199,7 @@ class HomeScreen extends StatelessWidget {
       playersText: 'فردي أو لاعبان LAN / Internet',
       status: 'فردي، مواجهة أو تعاون بطائرتين عبر جهازين',
       capabilities: const GameCapabilities(
-        sameDevice: true,
+        solo: true,
         lan: true,
         internet: true,
       ),
@@ -216,7 +216,7 @@ class HomeScreen extends StatelessWidget {
       playersText: 'فردي / لاعبان LAN / Internet',
       status: 'سباق مباشر ومراوغة مع مزامنة بين جهازين',
       capabilities: const GameCapabilities(
-        sameDevice: true,
+        solo: true,
         lan: true,
         internet: true,
       ),

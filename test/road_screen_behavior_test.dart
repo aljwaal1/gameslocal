@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gameslocal/core/app_settings.dart';
 import 'package:gameslocal/core/network/local_network_core.dart';
@@ -30,6 +31,7 @@ class RoadTestCore extends LocalNetworkCore {
   void receive(
           {int weather = 0,
           double x = .5,
+          double hostX = .72,
           double trafficY = .82,
           bool crashed = false,
           int passed = 12}) =>
@@ -39,7 +41,7 @@ class RoadTestCore extends LocalNetworkCore {
           senderId: 'host',
           payload: {
             'action': 'road_state',
-            'playerX': .72,
+            'playerX': hostX,
             'remoteX': x,
             'score': 1250,
             'distance': 300,
@@ -155,6 +157,33 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
+  testWidgets('solo touch steers the physical car progressively',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: RetroRoadGameScreen()));
+    await tester.tap(find.text('ابدأ'));
+    await tester.pump();
+    final dynamic road = tester.state(find.byType(RetroRoadGameScreen));
+    final area = tester.getRect(roadField());
+    await tester
+        .tapAt(area.topLeft + Offset(area.width * .76, area.height * .82));
+    // The target has changed, but neither painter nor collision may jump to it.
+    expect(road.playerX, closeTo(.5, .001));
+    await tester.pump(const Duration(milliseconds: 31));
+    final double first = road.playerX;
+    expect(first, greaterThan(.5));
+    expect(first, lessThan(.7));
+    final painter =
+        tester.widget<CustomPaint>(roadField()).painter! as RoadScenePainter;
+    expect(painter.playerX, first);
+    for (var i = 0; i < 10; i++) {
+      road.tick();
+      await tester.pump(const Duration(milliseconds: 31));
+    }
+    expect(road.playerX, greaterThan(first));
+    expect(road.playerX, lessThanOrEqualTo(.76));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('live host collision stops race at the unchanged contact plane',
       (tester) async {
     final core = RoadTestCore();
@@ -174,9 +203,46 @@ void main() {
     expect(state.gameOver, isTrue);
     expect(find.text('انتهى السباق'), findsOneWidget);
     expect(find.text('فاز اللاعب الآخر'), findsOneWidget);
+    // Initial collision is on the first (odd) tick. The last state must
+    // still reach the guest even though the simulation timer has stopped.
+    expect(core.sent.last['action'], 'road_state');
+    expect(core.sent.last['gameOver'], isTrue);
+    expect(core.sent.last['running'], isFalse);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
+  testWidgets('host gets one victory cue when only the other car crashes',
+      (tester) async {
+    final events = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate') {
+        events.add(call.arguments as String);
+      }
+      return null;
+    });
+    addTearDown(() =>
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final core = RoadTestCore();
+    addTearDown(core.dispose);
+    await tester
+        .pumpWidget(MaterialApp(home: RetroRoadGameScreen(networkCore: core)));
+    core.receive(hostX: .28);
+    await tester.pump();
+    expect(events, isEmpty);
+    AppSettingsController.instance.vibrationEnabled = true;
+    core.mode = LocalNetworkMode.host;
+    final dynamic road = tester.state(find.byType(RetroRoadGameScreen));
+    road.tick();
+    await tester.pump();
+    expect(road.remoteCrashed, isTrue);
+    expect(find.text('🏁 فوز!'), findsOneWidget);
+    road.tick();
+    await tester.pump();
+    expect(events, ['HapticFeedbackType.mediumImpact']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('host broadcasts original complete start state', (tester) async {
     final core = RoadTestCore(mode: LocalNetworkMode.host);
     addTearDown(core.dispose);

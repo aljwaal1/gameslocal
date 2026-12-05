@@ -6,8 +6,10 @@ import 'package:flutter/material.dart';
 import '../../core/audio_feedback.dart';
 import '../../core/network/local_network_core.dart';
 import '../../core/network/network_message.dart';
+import 'road_contact.dart';
 import 'road_scene_geometry.dart';
 import 'road_scene_painter.dart';
+import 'road_steering_motion.dart';
 import '../arcade/arcade_timing.dart';
 
 class RetroRoadGameScreen extends StatefulWidget {
@@ -47,13 +49,50 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
   final Random rnd = Random();
   late final GameFlightEngine _motor;
   bool _foreground = true;
+  final _steering = RoadSteeringMotion();
+  GameFeedbackCancellation _feedback = GameFeedbackCancellation();
+  Timer? _effectTimer;
 
-  void _syncMotor() =>
-      _motor.setFlying(_foreground && running && !localCrashed);
+  double get _trafficSpeed =>
+      min(.020, .0068 + day * .0008 + distance / 220000);
+
+  void _syncMotor() {
+    final acceleration = ((speed - .0068) / (.020 - .0068)).clamp(0.0, 1.0);
+    _motor.setFlying(
+      _foreground && running && !localCrashed,
+      playbackRate: .86 + .58 * acceleration,
+    );
+  }
+
+  void _resetFeedback() {
+    _feedback.cancel();
+    _feedback = GameFeedbackCancellation();
+    if (!_foreground) _feedback.cancel();
+  }
+
+  void _clearEffect() {
+    _effectTimer?.cancel();
+    _effectTimer = null;
+    effectText = '';
+    effectVisible = false;
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
+    final foreground = state == AppLifecycleState.resumed;
+    if (_foreground == foreground) return;
+    _foreground = foreground;
+    _resetFeedback();
+    if (!isNetworkGame && running) {
+      if (_foreground) {
+        simulationClock.start();
+        lastSimulationMicros = simulationClock.elapsedMicroseconds;
+        _scheduleTick();
+      } else {
+        timer?.cancel();
+        simulationClock.stop();
+      }
+    }
     _syncMotor();
   }
 
@@ -92,6 +131,8 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _motor.dispose();
+    _feedback.cancel();
+    _effectTimer?.cancel();
     networkSub?.cancel();
     timer?.cancel();
     simulationClock.stop();
@@ -106,6 +147,8 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       return;
     }
     timer?.cancel();
+    _resetFeedback();
+    _steering.reset();
     simulationClock
       ..reset()
       ..start();
@@ -125,17 +168,23 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       localCrashed = false;
       remoteCrashed = false;
       resultText = '';
+      _clearEffect();
       weather = _Weather.day;
       lastWeather = _Weather.day;
       cars.clear();
     });
     _syncMotor();
-    timer = Timer.periodic(const Duration(milliseconds: 30), (_) => tick());
+    _scheduleTick();
     if (isNetworkGame && isHost) _sendState('road_start');
   }
 
+  void _scheduleTick() {
+    timer?.cancel();
+    timer = Timer.periodic(const Duration(milliseconds: 30), (_) => tick());
+  }
+
   void tick() {
-    if (!running) return;
+    if (!running || (!_foreground && !isNetworkGame)) return;
     if (isNetworkGame && !isHost) return;
     final now = simulationClock.elapsedMicroseconds;
     final elapsed = lastSimulationMicros == 0
@@ -153,7 +202,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       score++;
       scoreTick -= 10;
     }
-    speed = min(.020, .0068 + day * .0008 + distance / 220000);
+    speed = _trafficSpeed;
     updateWeather();
     if (weather != lastWeather) {
       event = 2;
@@ -177,6 +226,27 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
 
     for (final car in cars) {
       car.y += speed * car.factor * step;
+    }
+    var soloCollision = false;
+    if (!isNetworkGame) {
+      _steering.step(
+        step * ArcadeTiming.referenceSeconds,
+        grip: 1 / weather.steering,
+        onSegment: (x0, x1, t0, t1) {
+          if (soloCollision) return;
+          soloCollision = cars.any((car) {
+            final movement = speed * car.factor * step;
+            return roadContactDuring(
+              previousPlayerX: x0,
+              playerX: x1,
+              carX: car.x,
+              previousCarY: car.y - movement * (1 - t0),
+              carY: car.y - movement * (1 - t1),
+            );
+          });
+        },
+      );
+      playerX = _steering.position;
     }
     final before = cars.length;
     cars.removeWhere((c) => c.y > 1.15);
@@ -213,7 +283,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
             ? 'تعادل — اصطدمتما معًا'
             : (localCrashed ? 'فاز اللاعب الآخر' : 'فزت بالسباق');
       }
-    } else if (hasCrashAt(playerX)) {
+    } else if (soloCollision) {
       running = false;
       gameOver = true;
       best = max(best, score);
@@ -223,19 +293,19 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
     }
 
     if (event == 4) {
-      _showEffect('💥 حادث!');
-      GameFeedback.lose(GameAudioTheme.road);
+      _announceFinish();
     } else if (event == 3) {
       _showEffect('🏁 يوم جديد!');
-      GameFeedback.win(GameAudioTheme.road);
+      GameFeedback.win(GameAudioTheme.road, _feedback);
     } else if (event == 2) {
       _showEffect('🌦 ' + weather.label);
-      GameFeedback.tap(GameAudioTheme.road);
+      GameFeedback.tap(GameAudioTheme.road, _feedback);
     } else if (event == 1 && passed % 5 == 0) {
-      GameFeedback.capture(GameAudioTheme.road);
+      GameFeedback.capture(GameAudioTheme.road, _feedback);
     }
-    if (isNetworkGame && isHost && ++syncTick % 2 == 0)
-      _sendState('road_state');
+    if (isNetworkGame && isHost) {
+      if (++syncTick % 2 == 0 || !running) _sendState('road_state');
+    }
     _syncMotor();
     if (mounted) setState(() {});
   }
@@ -255,24 +325,27 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
                         : _Weather.rain;
   }
 
-  bool hasCrashAt(double x) {
-    for (final c in cars) {
-      if ((x - c.x).abs() < .050 && (.82 - c.y).abs() < .066) return true;
-    }
-    return false;
-  }
+  bool hasCrashAt(double x) =>
+      cars.any((car) => roadContactAt(x, car.x, car.y));
 
   void move(double dir) {
     if (!running || localCrashed) return;
-    setState(
-      () => playerX = (playerX + dir * .034 * weather.steering).clamp(.16, .84),
-    );
-    _sendRoadControl();
+    final base = isNetworkGame ? playerX : _steering.target;
+    _steerTo(base + dir * .034 * weather.steering);
   }
 
   void dragRoad(double dx, double width) {
     if (!running || localCrashed || width <= 0) return;
-    setState(() => playerX = (dx / width).clamp(.16, .84).toDouble());
+    _steerTo(dx / width);
+  }
+
+  void _steerTo(double target) {
+    if (!target.isFinite) return;
+    if (!isNetworkGame) {
+      _steering.aimAt(target);
+      return;
+    }
+    setState(() => playerX = target.clamp(.16, .84));
     _sendRoadControl();
   }
 
@@ -334,9 +407,11 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       final rawCars = m.payload['cars'] as List<dynamic>? ?? const [];
       final oldWeather = weather;
       final oldDay = day;
-      final wasCrashed = localCrashed;
       final wasGameOver = gameOver;
+      final newRace = action == 'road_start';
+      if (newRace) _resetFeedback();
       setState(() {
+        if (newRace) _clearEffect();
         playerX = ((m.payload['remoteX'] as num?)?.toDouble() ?? playerX).clamp(
           .16,
           .84,
@@ -349,6 +424,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
         distance = (m.payload['distance'] as num?)?.toInt() ?? distance;
         day = (m.payload['day'] as num?)?.toInt() ?? day;
         passed = (m.payload['passed'] as num?)?.toInt() ?? passed;
+        speed = _trafficSpeed;
         final wi = (m.payload['weather'] as num?)?.toInt() ?? 0;
         weather = _Weather.values[wi.clamp(0, _Weather.values.length - 1)];
         running = m.payload['running'] == true;
@@ -375,35 +451,40 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
           );
       });
       _syncMotor();
-      if (!wasCrashed && localCrashed) {
-        _showEffect('💥 حادث!');
-        GameFeedback.lose(GameAudioTheme.road);
-      } else if (!wasGameOver && gameOver) {
-        _showEffect(resultText);
-        if (resultText == 'فزت بالسباق') {
-          GameFeedback.win(GameAudioTheme.road);
-        } else if (resultText.startsWith('تعادل')) {
-          GameFeedback.tap(GameAudioTheme.road);
-        } else {
-          GameFeedback.lose(GameAudioTheme.road);
-        }
+      if (!wasGameOver && gameOver) {
+        _announceFinish();
       } else if (day > oldDay) {
         _showEffect('🏁 يوم جديد!');
-        GameFeedback.win(GameAudioTheme.road);
+        GameFeedback.win(GameAudioTheme.road, _feedback);
       } else if (weather != oldWeather) {
         _showEffect('🌦 ' + weather.label);
-        GameFeedback.tap(GameAudioTheme.road);
+        GameFeedback.tap(GameAudioTheme.road, _feedback);
       }
+    }
+  }
+
+  void _announceFinish() {
+    if (resultText.startsWith('تعادل')) {
+      _showEffect('💥 اصطدام الطرفين');
+      GameFeedback.tap(GameAudioTheme.road, _feedback);
+    } else if (resultText == 'فزت بالسباق') {
+      _showEffect('🏁 فوز!');
+      GameFeedback.win(GameAudioTheme.road, _feedback);
+    } else {
+      _showEffect('💥 حادث!');
+      GameFeedback.lose(GameAudioTheme.road, _feedback);
     }
   }
 
   void _showEffect(String text) {
     if (!mounted) return;
+    _effectTimer?.cancel();
     setState(() {
       effectText = text;
       effectVisible = true;
     });
-    Future<void>.delayed(const Duration(milliseconds: 460), () {
+    _effectTimer = Timer(const Duration(milliseconds: 460), () {
+      _effectTimer = null;
       if (mounted) setState(() => effectVisible = false);
     });
   }
@@ -512,7 +593,9 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
                                     weather:
                                         RoadSceneWeather.values[weather.index],
                                     travel: distance + tickCarry,
-                                    steer: (playerX - settlingX) * 1.5,
+                                    steer: isNetworkGame
+                                        ? (playerX - settlingX) * 1.5
+                                        : _steering.lean,
                                   ),
                                 ),
                               ),

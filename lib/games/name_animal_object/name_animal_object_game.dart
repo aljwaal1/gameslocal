@@ -74,6 +74,7 @@ class _NameAnimalObjectGameScreenState
   StreamSubscription<List<IphoneWebPlayer>>? _webPlayersSub;
   StreamSubscription<IphoneWebEvent>? _webEventSub;
   Timer? _timer;
+  Timer? _roundFinishTimer;
 
   _Stage _stage = _Stage.profile;
   String _playerName = '';
@@ -150,7 +151,7 @@ class _NameAnimalObjectGameScreenState
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _cancelRoundTimers();
     _messageSub?.cancel();
     _stateSub?.cancel();
     _webPlayersSub?.cancel();
@@ -247,8 +248,14 @@ class _NameAnimalObjectGameScreenState
     }
   }
 
-  void _receiveRoundStart(Map<String, dynamic> payload) {
+  void _cancelRoundTimers() {
     _timer?.cancel();
+    _roundFinishTimer?.cancel();
+    _roundFinishTimer = null;
+  }
+
+  void _receiveRoundStart(Map<String, dynamic> payload) {
+    _cancelRoundTimers();
     final expected = <String>{};
     for (final item in (payload['players'] as List<dynamic>? ?? const [])) {
       if (item is Map) {
@@ -321,9 +328,11 @@ class _NameAnimalObjectGameScreenState
     if (endAll && !_finishing) {
       _finishing = true;
       _timer?.cancel();
+      _roundFinishTimer = Timer(const Duration(milliseconds: 900), () {
+        if (mounted && _round == round) _finishRound();
+      });
       _network?.sendMove({'action': 'categories_stop'}, senderId: _myId);
       _webBridge?.broadcast({'type': 'round_stop'});
-      Future<void>.delayed(const Duration(milliseconds: 900), _finishRound);
     } else if (_expectedIds.isNotEmpty &&
         _expectedIds.every(_roundAnswers.containsKey)) {
       _finishRound();
@@ -366,8 +375,8 @@ class _NameAnimalObjectGameScreenState
   }
 
   void _finishRound() {
-    if (!_isHost || _stage != _Stage.playing) return;
-    _timer?.cancel();
+    if (!mounted || !_isHost || _stage != _Stage.playing) return;
+    _cancelRoundTimers();
     _finishing = true;
     for (final id in _expectedIds) {
       _roundAnswers.putIfAbsent(id, () => {for (final c in _categories) c: ''});
@@ -396,7 +405,7 @@ class _NameAnimalObjectGameScreenState
   }
 
   void _receiveResults(Map<String, dynamic> payload) {
-    _timer?.cancel();
+    _cancelRoundTimers();
     final points = <String, int>{}, scores = <String, int>{};
     final names = <String, String>{};
     final answers = <String, Map<String, String>>{};
@@ -737,7 +746,7 @@ class _NameAnimalObjectGameScreenState
   Widget _playing() => LayoutBuilder(
         builder: (context, constraints) {
           final compact = constraints.maxHeight < 600;
-          return Padding(
+          return SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(10, compact ? 6 : 10, 10, 8),
             child: Column(
               children: <Widget>[
@@ -752,20 +761,18 @@ class _NameAnimalObjectGameScreenState
                 ),
                 SizedBox(height: compact ? 5 : 8),
                 for (final c in _categories)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: TextField(
-                        controller: _answers[c],
-                        enabled: !_submitted,
-                        textInputAction: c == _categories.last
-                            ? TextInputAction.done
-                            : TextInputAction.next,
-                        decoration: InputDecoration(
-                          labelText: c,
-                          hintText: '$c يبدأ بحرف $_letter',
-                          isDense: true,
-                        ),
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: compact ? 3 : 6),
+                    child: TextField(
+                      controller: _answers[c],
+                      enabled: !_submitted,
+                      textInputAction: c == _categories.last
+                          ? TextInputAction.done
+                          : TextInputAction.next,
+                      decoration: InputDecoration(
+                        labelText: c,
+                        hintText: '$c يبدأ بحرف $_letter',
+                        isDense: true,
                       ),
                     ),
                   ),
@@ -776,7 +783,7 @@ class _NameAnimalObjectGameScreenState
                     onPressed: _submitted
                         ? null
                         : () {
-                            GameFeedback.tap(GameAudioTheme.word);
+                            FocusScope.of(context).unfocus();
                             _submitAnswers(endAll: true);
                           },
                     icon: const Icon(Icons.flag),
