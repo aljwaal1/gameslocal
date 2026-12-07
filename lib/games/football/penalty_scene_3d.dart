@@ -72,6 +72,8 @@ enum PenaltyBallOutcome { goal, save, post, miss }
 class PenaltyMotionLandmarks {
   const PenaltyMotionLandmarks({
     required this.strikerRoot,
+    required this.strikerPelvisYaw,
+    required this.strikerShoulderYaw,
     required this.plantHip,
     required this.plantKnee,
     required this.plantAnkle,
@@ -87,6 +89,7 @@ class PenaltyMotionLandmarks {
     required this.keeperRightAnkle,
   });
 
+  final double strikerPelvisYaw, strikerShoulderYaw;
   final PitchPoint strikerRoot, plantHip, plantKnee, plantAnkle, plantToe;
   final PitchPoint strikeHip, strikeKnee, strikeAnkle, strikeToe;
   final PitchPoint keeperHip, keeperLeftGlove, keeperRightGlove;
@@ -238,6 +241,8 @@ class PenaltyScene3D {
     final keeper = _keeper(frame, keeperAim);
     return PenaltyMotionLandmarks(
       strikerRoot: striker.groundRoot,
+      strikerPelvisYaw: math.atan2(striker.pelvis!.sy, striker.pelvis!.cy),
+      strikerShoulderYaw: math.atan2(striker.sy, striker.cy),
       plantHip: striker.legHip(-1),
       plantKnee: striker.joint(_Joint.leftKnee),
       plantAnkle: _ankle(striker, _Joint.leftFoot),
@@ -320,8 +325,18 @@ class PenaltyScene3D {
         (133 - ball.y * 23).clamp(40, 130).round());
     _body(mesh, keeper, keeperKit: true);
     _body(mesh, player, keeperKit: false);
-    _ball(mesh, ball, frame.ballFlight + frame.keeperLanding * .28);
-    mesh.draw(canvas, camera);
+    // At the tee the ball faces the player. Keep it readable between the
+    // boots during contact instead of letting face-average depth hide it.
+    // Once airborne, the usual depth render lets the keeper occlude it.
+    if (frame.ballFlight == 0) {
+      mesh.draw(canvas, camera);
+      final restingBall = _SceneMesh();
+      _ball(restingBall, ball, 0);
+      restingBall.draw(canvas, camera);
+    } else {
+      _ball(mesh, ball, frame.ballFlight + frame.keeperLanding * .28);
+      mesh.draw(canvas, camera);
+    }
     canvas.restore();
   }
 
@@ -607,31 +622,47 @@ class PenaltyScene3D {
 
   _BodyPose _striker(PenaltyMotionFrame frame) {
     final t = frame.progress;
-    final run = frame.approach;
-    final plant = _smooth(_range(t, .15, .29));
-    final follow = _smooth(_range(t, .37, .57));
-    final settle = _smooth(_range(t, .48, .74));
+    // Drive the visible body through strides, load, hip drive, then
+    // recovery. The match timeline still owns all contact/result cues.
+    final run = _smooth(_range(t, -.055, .277));
+    final load = _smooth(_range(t, .16, .289));
+    final follow = _smooth(_range(t, .363, .57));
+    final settle = _smooth(_range(t, .50, .78));
+    final recovery = _smooth(_range(t, .71, .965));
+    final shift = _smooth(_range(t, .261, .34));
     final stride = math.sin(math.pi * 2 * _range(t, 0, .24));
+    final compression = load * (1 - _smooth(_range(t, .30, .55)));
     var root = PitchPoint(
-      -1.27 + run * .87 + follow * .26,
-      .045 * (1 - plant) * stride.abs() - plant * .082 + settle * .060,
-      12.02 - run * .71 - follow * .29,
+      -1.27 + run * .82 + shift * .025 + follow * .28 + recovery * .10,
+      .037 * (1 - load) * stride.abs() -
+          .084 * compression -
+          .022 * math.sin(math.pi * recovery),
+      12.02 - run * .71 - follow * .27 - recovery * .17,
     );
-    final yaw = .23 + plant * .17 - follow * .58 + settle * .26;
-    final roll = stride * .045 * (1 - plant) - plant * .12 + follow * .18;
-    final tilt = -.14 * run + follow * .24 - settle * .11;
-    final counter = stride * (1 - plant);
-    final arms = plant * (1 - settle * .80);
+    // Hips lead the strike. Shoulders unwind slightly later, with a brief
+    // lean over the loaded foot rather than a rigid whole-body rotation.
+    final hipTurn = _smooth(_range(t, .279, .428));
+    final chestTurn = _smooth(_range(t, .325, .495));
+    final yaw = .19 + load * .23 - chestTurn * .66 + settle * .21;
+    final roll = stride * .034 * (1 - load) +
+        shift * .15 * (1 - _smooth(_range(t, .38, .62))) -
+        .07 * math.sin(math.pi * follow) +
+        .024 * math.sin(math.pi * recovery);
+    final tilt = -.17 * run + .29 * chestTurn - .14 * settle;
+    final counter = stride * (1 - load);
+    final arms = load * (1 - settle * .94);
     const pelvisHeight = .92;
     const thighLength = .46, shinLength = .435;
     const zero = PitchPoint(0, 0, 0);
+    const plantPoint = PitchPoint(-.41, .085, 11.03);
+    const recoveryPoint = PitchPoint(-.28, .085, 10.80);
     final plantAnkle = t < .13
         ? _liftedStep(t, 0, .13, const PitchPoint(-1.48, .085, 11.90),
             const PitchPoint(-.92, .085, 11.55), .20)
         : t < .265
             ? _liftedStep(t, .153, .265, const PitchPoint(-.92, .085, 11.55),
-                const PitchPoint(-.41, .085, 11.03), .14)
-            : const PitchPoint(-.41, .085, 11.03);
+                plantPoint, .14)
+            : _liftedStep(t, .755, .965, plantPoint, recoveryPoint, .10);
     // Keep the planted support foot in world space. Passing an ankle through
     // torso rotation would pull the boot across the grass like an ice skate.
     const rightStart = PitchPoint(-1.08, .085, 12.29);
@@ -642,25 +673,43 @@ class PenaltyScene3D {
     final contactBasis = _BodyPose(zero, .10, 0, .09, (_) => zero);
     final contactAnkle = contactToe - contactBasis.vector(toe);
     const followAnkle = PitchPoint(.38, .58, 10.58);
-    const finishAnkle = PitchPoint(.16, .085, 10.95);
+    const finishAnkle = PitchPoint(.21, .085, 10.81);
+    // Match both derivatives at impact. The ankle carries momentum through
+    // contact rather than snapping between two unrelated ease curves.
+    const contactVelocity = PitchPoint(1.55, -.50, -12);
+    final releaseAnkle = contactAnkle + const PitchPoint(.235, .078, -.13);
+    const releaseVelocity = PitchPoint(3.3, 3.6, -3.0);
     final strikeAnkle = switch (t) {
       < .184 => _liftedStep(t, .065, .184, rightStart, rightStep, .18),
       < .298 => _mix(rightStep, backswing, _smooth(_range(t, .184, .298))),
-      < PenaltyMotionTimeline.contactStart => _mix(
+      < PenaltyMotionTimeline.contactStart => _hermitePitch(
+          t,
+          .298,
+          PenaltyMotionTimeline.contactStart,
           backswing,
           contactAnkle,
-          _range(t, .298, PenaltyMotionTimeline.contactStart) *
-              _range(t, .298, PenaltyMotionTimeline.contactStart)),
-      < .50 => _mix(contactAnkle, followAnkle,
-          1 - math.pow(1 - _range(t, .34, .50), 3).toDouble()),
-      _ => _mix(followAnkle, finishAnkle, _smooth(_range(t, .50, .72))),
+          zero,
+          contactVelocity),
+      < PenaltyMotionTimeline.ballLaunch => _hermitePitch(
+          t,
+          PenaltyMotionTimeline.contactStart,
+          PenaltyMotionTimeline.ballLaunch,
+          contactAnkle,
+          releaseAnkle,
+          contactVelocity,
+          releaseVelocity),
+      < .50 => _hermitePitch(t, PenaltyMotionTimeline.ballLaunch, .50,
+          releaseAnkle, followAnkle, releaseVelocity, zero),
+      _ => _mix(followAnkle, finishAnkle, _smooth(_range(t, .50, .735))),
     };
 
     // Feet have their own orientation. The plant boot stays flat as the
     // shoulders turn, while the striking toe dips on the aerial recovery.
     final plantSwing = t < .13
         ? math.sin(math.pi * _range(t, 0, .13))
-        : math.sin(math.pi * _range(t, .153, .265));
+        : t < .75
+            ? math.sin(math.pi * _range(t, .153, .265))
+            : math.sin(math.pi * _range(t, .755, .965));
     final plantBasis =
         _BodyPose(plantAnkle, .12, 0, -.11 * plantSwing, (_) => zero);
     final toePitch = t < .298
@@ -676,7 +725,7 @@ class PenaltyScene3D {
     // Articulate from the pelvis up, not from the soles. The hip line
     // rotates less than the shoulders, and moves down if a boot would
     // otherwise be beyond reach. Neither world-space ankle needs to slide.
-    final pelvisYaw = .16 + plant * .075 - follow * .235 + settle * .11;
+    final pelvisYaw = .16 + load * .12 - hipTurn * .43 + settle * .14;
     _BodyPose pelvis() => _BodyPose(root, pelvisYaw, roll * .40, 0, (_) => zero,
         hips: pelvisHeight);
     var hips = pelvis();
@@ -707,6 +756,7 @@ class PenaltyScene3D {
       return hip + axis * along + bend * height;
     }
 
+    final armSweep = math.sin(math.pi * _range(t, .329, .62));
     return _BodyPose(
         hips.transform(const PitchPoint(0, pelvisHeight, 0)),
         yaw,
@@ -715,12 +765,14 @@ class PenaltyScene3D {
         (j) => switch (j) {
               _Joint.leftElbow => PitchPoint(
                   -.32 - .13 * arms, 1.10 + .06 * arms, -.25 * counter),
-              _Joint.rightElbow =>
-                PitchPoint(.34 + .09 * arms, 1.08 + .07 * arms, .25 * counter),
+              _Joint.rightElbow => PitchPoint(
+                  .34 + .09 * arms - .065 * armSweep,
+                  1.08 + .07 * arms,
+                  .25 * counter - .06 * armSweep),
               _Joint.leftHand => PitchPoint(-.38 - .23 * arms, .92 + .17 * arms,
-                  -.38 * counter - follow * .19),
-              _Joint.rightHand => PitchPoint(.39 + .13 * arms, .92 + .18 * arms,
-                  .34 * counter - .23 * follow),
+                  -.38 * counter - .21 * armSweep),
+              _Joint.rightHand => PitchPoint(.39 + .13 * arms - .17 * armSweep,
+                  .92 + .18 * arms, .34 * counter - .22 * armSweep),
               _ => const PitchPoint(0, 0, 0),
             },
         hips: pelvisHeight,
@@ -1145,6 +1197,16 @@ double _range(double t, double begin, double end) =>
 double _lerp(double a, double b, double t) => a + (b - a) * t;
 
 double _smooth(double t) => t * t * (3 - 2 * t);
+
+PitchPoint _hermitePitch(double t, double start, double end, PitchPoint a,
+    PitchPoint b, PitchPoint da, PitchPoint db) {
+  final u = _range(t, start, end);
+  final u2 = u * u, u3 = u2 * u;
+  final span = end - start;
+  return _mix(a, b, 3 * u2 - 2 * u3) +
+      da * (span * (u3 - 2 * u2 + u)) +
+      db * (span * (u3 - u2));
+}
 
 PitchPoint _liftedStep(double t, double begin, double end, PitchPoint from,
     PitchPoint to, double lift) {
