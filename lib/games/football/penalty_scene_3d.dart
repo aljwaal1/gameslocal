@@ -72,7 +72,13 @@ enum PenaltyBallOutcome { goal, save, post, miss }
 class PenaltyMotionLandmarks {
   const PenaltyMotionLandmarks({
     required this.strikerRoot,
+    required this.plantHip,
+    required this.plantKnee,
     required this.plantAnkle,
+    required this.plantToe,
+    required this.strikeHip,
+    required this.strikeKnee,
+    required this.strikeAnkle,
     required this.strikeToe,
     required this.keeperHip,
     required this.keeperLeftGlove,
@@ -81,7 +87,8 @@ class PenaltyMotionLandmarks {
     required this.keeperRightAnkle,
   });
 
-  final PitchPoint strikerRoot, plantAnkle, strikeToe;
+  final PitchPoint strikerRoot, plantHip, plantKnee, plantAnkle, plantToe;
+  final PitchPoint strikeHip, strikeKnee, strikeAnkle, strikeToe;
   final PitchPoint keeperHip, keeperLeftGlove, keeperRightGlove;
   final PitchPoint keeperLeftAnkle, keeperRightAnkle;
 }
@@ -230,10 +237,19 @@ class PenaltyScene3D {
     final striker = _striker(frame);
     final keeper = _keeper(frame, keeperAim);
     return PenaltyMotionLandmarks(
-      strikerRoot: striker.root,
+      strikerRoot: striker.groundRoot,
+      plantHip: striker.legHip(-1),
+      plantKnee: striker.joint(_Joint.leftKnee),
       plantAnkle: _ankle(striker, _Joint.leftFoot),
-      strikeToe: _ankle(striker, _Joint.rightFoot) +
-          striker.vector(const PitchPoint(0, -.028, -.194)),
+      plantToe: striker
+          .boot(_Joint.leftFoot)
+          .transform(const PitchPoint(0, -.028, -.194)),
+      strikeHip: striker.legHip(1),
+      strikeKnee: striker.joint(_Joint.rightKnee),
+      strikeAnkle: _ankle(striker, _Joint.rightFoot),
+      strikeToe: striker
+          .boot(_Joint.rightFoot)
+          .transform(const PitchPoint(0, -.028, -.194)),
       keeperHip: keeper.transform(PitchPoint(0, keeper.hips, 0)),
       keeperLeftGlove: keeper.joint(_Joint.leftHand),
       keeperRightGlove: keeper.joint(_Joint.rightHand),
@@ -290,7 +306,16 @@ class PenaltyScene3D {
     }
     final mesh = _SceneMesh();
     _shadow(canvas, camera, keeper.root, .62, .30, 125);
-    _shadow(canvas, camera, player.root, .51, .243, 105);
+    _shadow(canvas, camera, player.groundRoot, .47, .23, 76);
+    for (final foot in [_Joint.leftFoot, _Joint.rightFoot]) {
+      final boot = player.boot(foot);
+      if (boot.root.y < .19) {
+        final sole = boot.transform(const PitchPoint(0, -.056, -.072));
+        _shadow(canvas, camera, sole, .064, .116,
+            (157 * (1 - _range(boot.root.y, .085, .19))).round(),
+            blur: .9);
+      }
+    }
     _shadow(canvas, camera, ball, .125, .105,
         (133 - ball.y * 23).clamp(40, 130).round());
     _body(mesh, keeper, keeperKit: true);
@@ -566,7 +591,8 @@ class PenaltyScene3D {
   }
 
   void _shadow(Canvas canvas, PenaltyCamera3D cam, PitchPoint p, double rx,
-      double rz, int alpha) {
+      double rz, int alpha,
+      {double blur = 2.3}) {
     final points = List.generate(16, (i) {
       final a = i * math.pi / 8;
       return cam.project(PitchPoint(
@@ -576,7 +602,7 @@ class PenaltyScene3D {
         Path()..addPolygon(points, true),
         Paint()
           ..color = const Color(0xFF051918).withAlpha(alpha)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.3));
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur));
   }
 
   _BodyPose _striker(PenaltyMotionFrame frame) {
@@ -586,7 +612,7 @@ class PenaltyScene3D {
     final follow = _smooth(_range(t, .37, .57));
     final settle = _smooth(_range(t, .48, .74));
     final stride = math.sin(math.pi * 2 * _range(t, 0, .24));
-    final root = PitchPoint(
+    var root = PitchPoint(
       -1.27 + run * .87 + follow * .26,
       .045 * (1 - plant) * stride.abs() - plant * .082 + settle * .060,
       12.02 - run * .71 - follow * .29,
@@ -596,9 +622,9 @@ class PenaltyScene3D {
     final tilt = -.14 * run + follow * .24 - settle * .11;
     final counter = stride * (1 - plant);
     final arms = plant * (1 - settle * .80);
-    final body = _BodyPose(
-        root, yaw, roll, tilt, (_) => const PitchPoint(0, 0, 0),
-        hips: .92);
+    const pelvisHeight = .92;
+    const thighLength = .46, shinLength = .435;
+    const zero = PitchPoint(0, 0, 0);
     final plantAnkle = t < .13
         ? _liftedStep(t, 0, .13, const PitchPoint(-1.48, .085, 11.90),
             const PitchPoint(-.92, .085, 11.55), .20)
@@ -612,9 +638,10 @@ class PenaltyScene3D {
     const rightStep = PitchPoint(-.62, .085, 11.71);
     const backswing = PitchPoint(-.04, .44, 11.93);
     final contactToe = PenaltyCamera3D.ballSpot + const PitchPoint(0, 0, .109);
-    final contactAnkle =
-        contactToe - body.vector(const PitchPoint(0, -.028, -.194));
-    const followAnkle = PitchPoint(.19, .74, 10.74);
+    const toe = PitchPoint(0, -.028, -.194);
+    final contactBasis = _BodyPose(zero, .10, 0, .09, (_) => zero);
+    final contactAnkle = contactToe - contactBasis.vector(toe);
+    const followAnkle = PitchPoint(.38, .58, 10.58);
     const finishAnkle = PitchPoint(.16, .085, 10.95);
     final strikeAnkle = switch (t) {
       < .184 => _liftedStep(t, .065, .184, rightStart, rightStep, .18),
@@ -629,36 +656,78 @@ class PenaltyScene3D {
       _ => _mix(followAnkle, finishAnkle, _smooth(_range(t, .50, .72))),
     };
 
-    // Solve the knee in the leg's bend plane from the hip and ankle. The
-    // player's support leg stays planted through body rotation/follow-through.
-    PitchPoint knee(double side, PitchPoint ankle) {
-      final hip = body.transform(PitchPoint(side * .095, body.hips - .064, 0));
-      final line = ankle - hip;
-      final axis = line.unit;
-      final forward = body.vector(const PitchPoint(0, 0, -1));
-      final bend = (forward - axis * forward.dot(axis)).unit;
-      final half = line.length * .50;
-      final height = math.sqrt(math.max(.002, .455 * .455 - half * half));
-      return _mix(hip, ankle, .5) + bend * height;
+    // Feet have their own orientation. The plant boot stays flat as the
+    // shoulders turn, while the striking toe dips on the aerial recovery.
+    final plantSwing = t < .13
+        ? math.sin(math.pi * _range(t, 0, .13))
+        : math.sin(math.pi * _range(t, .153, .265));
+    final plantBasis =
+        _BodyPose(plantAnkle, .12, 0, -.11 * plantSwing, (_) => zero);
+    final toePitch = t < .298
+        ? -.43 * _smooth(_range(t, .17, .298))
+        : t < .34
+            ? _lerp(-.43, .09, _smooth(_range(t, .298, .34)))
+            : t < .50
+                ? _lerp(.09, -.25, _smooth(_range(t, .34, .50)))
+                : -.25 * (1 - _smooth(_range(t, .50, .72)));
+    final strikeBasis = _BodyPose(strikeAnkle,
+        .10 + .25 * follow * (1 - settle), 0, toePitch, (_) => zero);
+
+    // Articulate from the pelvis up, not from the soles. The hip line
+    // rotates less than the shoulders, and moves down if a boot would
+    // otherwise be beyond reach. Neither world-space ankle needs to slide.
+    final pelvisYaw = .16 + plant * .075 - follow * .235 + settle * .11;
+    _BodyPose pelvis() => _BodyPose(root, pelvisYaw, roll * .40, 0, (_) => zero,
+        hips: pelvisHeight);
+    var hips = pelvis();
+    for (final (side, ankle) in [(-1, plantAnkle), (1, strikeAnkle)]) {
+      final d = hips.legHip(side) - ankle;
+      const reach = thighLength + shinLength - .008;
+      final maxHeight =
+          math.sqrt(math.max(0, reach * reach - d.x * d.x - d.z * d.z));
+      if (d.y > maxHeight) {
+        root = root + PitchPoint(0, maxHeight - d.y, 0);
+        hips = pelvis();
+      }
+    }
+
+    PitchPoint knee(int side, PitchPoint ankle) {
+      final hip = hips.legHip(side);
+      final leg = ankle - hip;
+      final length = leg.length;
+      final axis = leg.unit;
+      final pole = hips.vector(PitchPoint(.13 * side, 0, -1));
+      final bend = (pole - axis * pole.dot(axis)).unit;
+      final along = (thighLength * thighLength -
+              shinLength * shinLength +
+              length * length) /
+          (2 * length);
+      final height =
+          math.sqrt(math.max(0, thighLength * thighLength - along * along));
+      return hip + axis * along + bend * height;
     }
 
     return _BodyPose(
-        root,
+        hips.transform(const PitchPoint(0, pelvisHeight, 0)),
         yaw,
         roll,
         tilt,
         (j) => switch (j) {
               _Joint.leftElbow => PitchPoint(
-                  -.34 - .23 * arms, 1.12 + .10 * arms, -.25 * counter),
+                  -.32 - .13 * arms, 1.10 + .06 * arms, -.25 * counter),
               _Joint.rightElbow =>
-                PitchPoint(.39 + .10 * arms, 1.10 + .14 * arms, .25 * counter),
-              _Joint.leftHand => PitchPoint(-.38 - .36 * arms, .92 + .28 * arms,
+                PitchPoint(.34 + .09 * arms, 1.08 + .07 * arms, .25 * counter),
+              _Joint.leftHand => PitchPoint(-.38 - .23 * arms, .92 + .17 * arms,
                   -.38 * counter - follow * .19),
-              _Joint.rightHand => PitchPoint(.39 + .17 * arms, .92 + .32 * arms,
+              _Joint.rightHand => PitchPoint(.39 + .13 * arms, .92 + .18 * arms,
                   .34 * counter - .23 * follow),
               _ => const PitchPoint(0, 0, 0),
             },
-        hips: .92,
+        hips: pelvisHeight,
+        pivot: pelvisHeight,
+        pelvis: hips,
+        lBoot: plantBasis,
+        rBoot: strikeBasis,
         worldJoints: {
           _Joint.leftFoot: plantAnkle,
           _Joint.rightFoot: strikeAnkle,
@@ -851,17 +920,53 @@ class PenaltyScene3D {
         pose.transform(PitchPoint(x, y, z));
     PitchPoint joint(_Joint j) => pose.joint(j);
     final hip = pose.hips;
-    mesh.rings(
-        [
-          _Ring(p(0, hip - .11, 0), .192, .116),
-          _Ring(p(0, hip + .03, .012), .186, .122),
-          _Ring(p(0, hip + .10, .016), .163, .114),
-          _Ring(p(0, hip + .34, .023), .217, .12),
-          _Ring(p(0, hip + .48, .018), .233, .100),
-          _Ring(p(0, hip + .53, .013), .116, .078),
-        ],
-        pose,
-        [shorts, shorts, trim, jersey, jersey]);
+    if (keeperKit) {
+      mesh.rings(
+          [
+            _Ring(p(0, hip - .11, 0), .192, .116),
+            _Ring(p(0, hip + .03, .012), .186, .122),
+            _Ring(p(0, hip + .10, .016), .163, .114),
+            _Ring(p(0, hip + .34, .023), .217, .12),
+            _Ring(p(0, hip + .48, .018), .233, .100),
+            _Ring(p(0, hip + .53, .013), .116, .078),
+          ],
+          pose,
+          [shorts, shorts, trim, jersey, jersey]);
+    } else {
+      final pelvis = pose.pelvis!;
+      PitchPoint waist(double y, double z) =>
+          pelvis.transform(PitchPoint(0, hip + y, z));
+      // Contour the hips, lumbar curve, shoulder blades, and neck instead
+      // of draping a wide hexagonal shell across the rear silhouette.
+      mesh.rings(
+          [
+            _Ring(waist(-.114, .002), .180, .110),
+            _Ring(waist(-.065, .010), .194, .128),
+            _Ring(waist(-.010, .011), .183, .122),
+            _Ring(p(0, hip + .045, .010), .166, .103),
+            _Ring(p(0, hip + .115, .017), .160, .105),
+            _Ring(p(0, hip + .205, .019), .174, .116),
+            _Ring(p(0, hip + .312, .022), .197, .123),
+            _Ring(p(0, hip + .405, .021), .212, .116),
+            _Ring(p(0, hip + .456, .016), .204, .103),
+            _Ring(p(0, hip + .500, .012), .156, .079),
+            _Ring(p(0, hip + .536, .010), .089, .069),
+          ],
+          pose,
+          [
+            shorts,
+            shorts,
+            shorts,
+            jersey,
+            jersey,
+            jersey,
+            jersey,
+            jersey,
+            jersey,
+            jersey,
+          ],
+          smooth: true);
+    }
     mesh.tube(p(0, hip + .51, .005), p(0, hip + .55, .005), .087, .078, trim);
     mesh.tube(p(0, hip + .55, .006), p(0, hip + .625, .004), .075, .071, skin);
     mesh.ellipsoid(p(0, hip + .69, -.005), pose, .104, .135, .097, skin,
@@ -872,41 +977,82 @@ class PenaltyScene3D {
     mesh.ellipsoid(p(0, hip + .674, -.098), pose, .029, .035, .029, skin,
         sides: 6);
     for (final side in [-1, 1]) {
-      final a = p(.196 * side, hip + .445, .012);
+      final a = p((keeperKit ? .196 : .172) * side,
+          hip + (keeperKit ? .445 : .432), .012);
       final elbow = joint(side < 0 ? _Joint.leftElbow : _Joint.rightElbow);
       final hand = joint(side < 0 ? _Joint.leftHand : _Joint.rightHand);
-      final legRoot = p(side * .095, hip - .064, 0);
+      final legRoot = pose.legHip(side);
       final knee = joint(side < 0 ? _Joint.leftKnee : _Joint.rightKnee);
       final foot = side < 0 ? _Joint.leftFoot : _Joint.rightFoot;
       final ankle = _ankle(pose, foot);
       final sleeve = _mix(a, elbow, .52);
-      mesh.tube(a, sleeve, .092, .073, jersey);
       if (keeperKit) {
+        mesh.tube(a, sleeve, .092, .073, jersey);
         final wrist = _mix(elbow, hand, .84);
         mesh.tube(sleeve, elbow, .073, .059, trim);
         mesh.tube(elbow, wrist, .059, .038, jersey);
         mesh.tube(wrist, hand, .043, .046, accent);
         mesh.ellipsoid(hand, pose, .060, .060, .045, softAccent, sides: 9);
       } else {
-        mesh.tube(_mix(a, elbow, .47), _mix(a, elbow, .58), .075, .070, trim);
-        mesh.tube(_mix(a, elbow, .58), elbow, .068, .055, skin);
-        mesh.tube(elbow, hand, .054, .032, skin);
-        mesh.ellipsoid(hand, pose, .053, .058, .039, skin, sides: 7);
+        final back = pose.vector(const PitchPoint(0, 0, 1));
+        mesh.limb([
+          _LimbRing(a, .074, .084, jersey),
+          _LimbRing(_mix(a, elbow, .26), .079, .080, jersey),
+          _LimbRing(sleeve, .071, .070, trim),
+          _LimbRing(_mix(a, elbow, .59), .066, .065, skin),
+          _LimbRing(elbow, .050, .052, skin),
+          _LimbRing(_mix(elbow, hand, .31), .051, .049, skin),
+          _LimbRing(_mix(elbow, hand, .72), .038, .037, skin),
+          _LimbRing(hand, .030, .032, skin),
+        ], back);
+        mesh.ellipsoid(hand, pose, .043, .052, .037, skin, sides: 8);
       }
-      mesh.tube(legRoot, _mix(legRoot, knee, .68), .103, .080, shorts);
-      mesh.tube(_mix(legRoot, knee, .68), knee, .080, .062, skin);
-      mesh.tube(knee, _mix(knee, ankle, .22), .061, .065, skin);
-      mesh.tube(_mix(knee, ankle, .22), ankle, .065, .041, sock);
-      mesh.tube(
-          _mix(knee, ankle, .29), _mix(knee, ankle, .38), .066, .065, accent);
-      final shoe = ankle + pose.vector(const PitchPoint(0, -.028, -.073));
-      mesh.ellipsoid(shoe + pose.vector(const PitchPoint(0, -.032, -.006)),
-          pose, .059, .020, .115, trim,
-          sides: 8);
-      mesh.ellipsoid(shoe, pose, .057, .056, .121, boot, sides: 10);
-      mesh.ellipsoid(shoe + pose.vector(const PitchPoint(0, .046, -.036)), pose,
-          .025, .009, .043, softAccent,
-          sides: 7);
+      if (keeperKit) {
+        mesh.tube(legRoot, _mix(legRoot, knee, .68), .103, .080, shorts);
+        mesh.tube(_mix(legRoot, knee, .68), knee, .080, .062, skin);
+        mesh.tube(knee, _mix(knee, ankle, .22), .061, .065, skin);
+        mesh.tube(_mix(knee, ankle, .22), ankle, .065, .041, sock);
+        mesh.tube(
+            _mix(knee, ankle, .29), _mix(knee, ankle, .38), .066, .065, accent);
+        final shoe = ankle + pose.vector(const PitchPoint(0, -.028, -.073));
+        mesh.ellipsoid(shoe + pose.vector(const PitchPoint(0, -.032, -.006)),
+            pose, .059, .020, .115, trim,
+            sides: 8);
+        mesh.ellipsoid(shoe, pose, .057, .056, .121, boot, sides: 10);
+        mesh.ellipsoid(shoe + pose.vector(const PitchPoint(0, .046, -.036)),
+            pose, .025, .009, .043, softAccent,
+            sides: 7);
+      } else {
+        // One continuous skin around each leg, with a shared ring over
+        // the kneecap. Separate tubes had exposed flat ends at deep bends.
+        PitchPoint upper(double t) => _mix(legRoot, knee, t);
+        PitchPoint lower(double t) => _mix(knee, ankle, t);
+        mesh.limb([
+          _LimbRing(upper(-.10), .104, .111, shorts),
+          _LimbRing(upper(.20), .107, .104, shorts),
+          _LimbRing(upper(.49), .092, .091, shorts),
+          _LimbRing(upper(.64), .081, .079, shorts),
+          _LimbRing(upper(.72), .076, .074, skin),
+          _LimbRing(upper(.89), .062, .059, skin),
+          _LimbRing(knee, .057, .060, skin),
+          _LimbRing(lower(.12), .056, .055, skin),
+          _LimbRing(lower(.24), .063, .062, accent),
+          _LimbRing(lower(.29), .065, .069, sock),
+          _LimbRing(lower(.44), .066, .073, sock),
+          _LimbRing(lower(.65), .055, .059, sock),
+          _LimbRing(lower(.85), .044, .046, sock),
+          _LimbRing(ankle, .037, .041, sock),
+        ], pose.pelvis!.vector(const PitchPoint(1, 0, 0)));
+        final bootPose = pose.boot(foot);
+        final shoe = bootPose.transform(const PitchPoint(0, -.026, -.075));
+        mesh.ellipsoid(bootPose.transform(const PitchPoint(0, -.053, -.076)),
+            bootPose, .051, .015, .112, softAccent,
+            sides: 9);
+        mesh.ellipsoid(shoe, bootPose, .053, .046, .118, boot, sides: 10);
+        mesh.ellipsoid(bootPose.transform(const PitchPoint(0, .015, -.102)),
+            bootPose, .023, .006, .044, softAccent,
+            sides: 7);
+      }
     }
     // A small front block reads as the keeper's team crest, while the
     // striker's back number stays readable from the playing camera.
@@ -954,7 +1100,12 @@ enum _Joint {
 
 class _BodyPose {
   _BodyPose(this.root, double yaw, double roll, double pitch, this.joints,
-      {this.hips = .91, this.worldJoints = const {}})
+      {this.hips = .91,
+      this.pivot = 0,
+      this.pelvis,
+      this.lBoot,
+      this.rBoot,
+      this.worldJoints = const {}})
       : cy = math.cos(yaw),
         sy = math.sin(yaw),
         cr = math.cos(roll),
@@ -962,7 +1113,15 @@ class _BodyPose {
         cp = math.cos(pitch),
         sp = math.sin(pitch);
   final PitchPoint root;
-  final double cy, sy, cr, sr, cp, sp, hips;
+  final double cy, sy, cr, sr, cp, sp, hips, pivot;
+  final _BodyPose? pelvis, lBoot, rBoot;
+  PitchPoint get groundRoot => pelvis?.root ?? root;
+  PitchPoint legHip(int side) =>
+      (pelvis ?? this).transform(PitchPoint(side * .095, hips - .064, 0));
+  _BodyPose boot(_Joint foot) =>
+      (foot == _Joint.leftFoot ? lBoot : rBoot) ??
+      _BodyPose(joint(foot), math.atan2(sy, cy), math.atan2(sr, cr),
+          math.atan2(sp, cp), (_) => const PitchPoint(0, 0, 0));
   final Map<_Joint, PitchPoint> worldJoints;
   final PitchPoint Function(_Joint joint) joints;
   PitchPoint vector(PitchPoint v) {
@@ -973,7 +1132,8 @@ class _BodyPose {
     return PitchPoint(xx * cy + z * sy, yy, z * cy - xx * sy);
   }
 
-  PitchPoint transform(PitchPoint v) => root + vector(v);
+  PitchPoint transform(PitchPoint v) =>
+      root + vector(PitchPoint(v.x, v.y - pivot, v.z));
   PitchPoint joint(_Joint j) => worldJoints[j] ?? transform(joints(j));
 }
 
@@ -981,6 +1141,8 @@ PitchPoint _mix(PitchPoint a, PitchPoint b, double t) => a * (1 - t) + b * t;
 
 double _range(double t, double begin, double end) =>
     ((t - begin) / (end - begin)).clamp(0.0, 1.0);
+
+double _lerp(double a, double b, double t) => a + (b - a) * t;
 
 double _smooth(double t) => t * t * (3 - 2 * t);
 
@@ -995,6 +1157,13 @@ class _Ring {
   const _Ring(this.center, this.rx, this.rz);
   final PitchPoint center;
   final double rx, rz;
+}
+
+class _LimbRing {
+  const _LimbRing(this.center, this.width, this.depth, this.color);
+  final PitchPoint center;
+  final double width, depth;
+  final Color color;
 }
 
 class _Face {
@@ -1051,18 +1220,60 @@ class _SceneMesh {
     }
   }
 
-  void rings(List<_Ring> rings, _BodyPose pose, List<Color> colors) {
+  void rings(List<_Ring> rings, _BodyPose pose, List<Color> colors,
+      {bool smooth = false}) {
+    final circle = _unitCircle(smooth ? 14 : 10);
     final ring = rings
-        .map((r) => _unitCircle(10)
+        .map((r) => circle
             .map((q) =>
                 r.center + pose.vector(PitchPoint(q.x * r.rx, 0, q.z * r.rz)))
             .toList())
         .toList();
+    final normals = <List<PitchPoint>>[];
+    if (smooth) {
+      for (var i = 0; i < rings.length; i++) {
+        final previous = rings[math.max(0, i - 1)];
+        final next = rings[math.min(rings.length - 1, i + 1)];
+        final span = (next.center - previous.center).length;
+        final drx = (next.rx - previous.rx) / span;
+        final drz = (next.rz - previous.rz) / span;
+        normals.add(circle
+            .map((q) => pose.vector(
+                PitchPoint(q.x, -(drx * q.x * q.x + drz * q.z * q.z), q.z)
+                    .unit))
+            .toList());
+      }
+    }
     for (var i = 0; i < ring.length - 1; i++) {
-      _skin(ring[i], ring[i + 1], colors[i]);
+      _skin(ring[i], ring[i + 1], colors[i],
+          an: smooth ? normals[i] : null, bn: smooth ? normals[i + 1] : null);
     }
     face(ring.first, colors.first);
     face(ring.last.reversed.toList(), colors.last);
+  }
+
+  void limb(List<_LimbRing> rings, PitchPoint right) {
+    List<PitchPoint>? last, lastNormals;
+    for (var i = 0; i < rings.length; i++) {
+      final ring = rings[i];
+      final previous = rings[math.max(0, i - 1)].center;
+      final next = rings[math.min(rings.length - 1, i + 1)].center;
+      final axis =
+          ((ring.center - previous).unit + (next - ring.center).unit).unit;
+      final u = (right - axis * right.dot(axis)).unit;
+      final v = axis.cross(u).unit;
+      final points = <PitchPoint>[], normals = <PitchPoint>[];
+      for (final q in _unitCircle(10)) {
+        points
+            .add(ring.center + u * (ring.width * q.x) + v * (ring.depth * q.z));
+        normals.add((u * (q.x / ring.width) + v * (q.z / ring.depth)).unit);
+      }
+      if (last != null) {
+        _skin(last, points, rings[i - 1].color, an: lastNormals, bn: normals);
+      }
+      last = points;
+      lastNormals = normals;
+    }
   }
 
   void tube(PitchPoint from, PitchPoint to, double r0, double r1, Color color) {
