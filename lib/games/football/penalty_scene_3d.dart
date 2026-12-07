@@ -115,12 +115,15 @@ class PenaltyScene3D {
   }
 
   ui.Picture? _background;
+  ui.Picture? _restingNet;
   Size? _size;
   ui.Image? _stadium;
 
   void dispose() {
     _background?.dispose();
     _background = null;
+    _restingNet?.dispose();
+    _restingNet = null;
   }
 
   /// Derives the visible outcome from the settled game result. Never feeds
@@ -139,8 +142,10 @@ class PenaltyScene3D {
     // The timeline retains its squared visual channel for older users.
     // Once the boot launches the ball, travel is fast first and then slows.
     final traveled = math.sqrt(legacyFlight);
-    final t = traveled * (1 + .12 * (1 - traveled));
-    final nominal = camera.ball(1, aim, power, curve);
+    final pace = power.isFinite ? power.clamp(0.0, 1.0).toDouble() : .5;
+    final bendInput = curve.isFinite ? curve.clamp(-1.0, 1.0).toDouble() : 0.0;
+    final t = traveled * (1 + (.08 + pace * .18) * (1 - traveled));
+    final nominal = camera.ball(1, aim, pace, bendInput);
     const half = PenaltyCamera3D.goalWidth / 2;
     const bar = PenaltyCamera3D.goalHeight;
     const ballRadius = .11;
@@ -197,13 +202,27 @@ class PenaltyScene3D {
     if (t >= 1) {
       final follow = frame.keeperLanding;
       final decay = follow * (2 - follow);
-      return _mix(strike, rebound, decay);
+      // Deflections leave the surface sharply, then drop under gravity. The
+      // net, in contrast, catches the ball and damps almost all of its motion.
+      final hop = switch (outcome) {
+        PenaltyBallOutcome.post => .24,
+        PenaltyBallOutcome.save => .15,
+        PenaltyBallOutcome.goal || PenaltyBallOutcome.miss => 0.0,
+      };
+      return _mix(strike, rebound, decay) +
+          PitchPoint(0, 4 * hop * follow * (1 - follow), 0);
     }
-    final base = camera.ball(t, aim, power, curve);
-    // Keep the intended early trajectory. Shift the endpoint continuously
-    // as the ball approaches the physical net, hand, or upright.
-    final bend = t * t * (3 - 2 * t);
-    final ball = base + (strike - nominal) * bend;
+    final start = PenaltyCamera3D.ballSpot;
+    final line = _mix(start, strike, t);
+    final bow = 4 * t * (1 - t);
+    // Aim determines launch angle. Power makes a low drive flatter; it
+    // cannot turn a low target into an inflated arc near the crossbar.
+    final lift = (.08 + .42 * (1 - pace)) *
+        (.63 + .37 * (strike.y / bar).clamp(0.0, 1.0));
+    // Side spin shows more in the second half of flight, but starts and
+    // ends on the same boot/contact landmarks for all renderers.
+    final ball =
+        line + PitchPoint(bendInput * bow * (.36 + .88 * t), lift * bow, 0);
     return PitchPoint(ball.x, math.max(ballRadius, ball.y), ball.z);
   }
 
@@ -243,6 +262,10 @@ class PenaltyScene3D {
       final recorder = ui.PictureRecorder();
       _paintVenue(Canvas(recorder), camera, stadium);
       _background = recorder.endRecording();
+      _restingNet?.dispose();
+      final netRecorder = ui.PictureRecorder();
+      _net(Canvas(netRecorder), camera);
+      _restingNet = netRecorder.endRecording();
     }
     canvas.save();
     canvas.clipRect(Offset.zero & size);
@@ -258,6 +281,13 @@ class PenaltyScene3D {
             power: power,
             curve: curve,
             outcome: outcome);
+    if (outcome == PenaltyBallOutcome.goal && frame.keeperLanding > 0) {
+      _net(canvas, camera,
+          strike: camera.ball(1, aim, power, curve),
+          impact: frame.keeperLanding);
+    } else {
+      canvas.drawPicture(_restingNet!);
+    }
     final mesh = _SceneMesh();
     _shadow(canvas, camera, keeper.root, .62, .30, 125);
     _shadow(canvas, camera, player.root, .51, .243, 105);
@@ -298,55 +328,96 @@ class PenaltyScene3D {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF14362C), Color(0xFF287149), Color(0xFF448B54)],
-          stops: [0, .45, 1],
+          colors: [Color(0xFF163F2D), Color(0xFF237348), Color(0xFF286740)],
+          stops: [0, .62, 1],
         ).createShader(turf),
     );
-    final mowing = Paint()..color = const Color(0x207DCCA0);
-    for (var z = -10.0; z < 17; z += 2.8) {
+    // Alternating cut directions on the pitch, projected in world space.
+    for (var z = -10.0; z < 17; z += 3.1) {
       final far = cam.project(PitchPoint(0, 0, z)).dy;
-      final near = cam.project(PitchPoint(0, 0, z + 1.4)).dy;
-      canvas.drawRect(Rect.fromLTRB(0, far, size.width, near), mowing);
-    }
-
-    final shade = Paint()..color = const Color(0x0A09281D);
-    for (var x = -36.0; x < 36; x += 5.2) {
-      canvas.drawPath(
-          Path()
-            ..addPolygon([
-              cam.project(PitchPoint(x, 0, -10)),
-              cam.project(PitchPoint(x + 2.6, 0, -10)),
-              cam.project(PitchPoint(x + 2.6, 0, 17)),
-              cam.project(PitchPoint(x, 0, 17)),
-            ], true),
-          shade);
+      final near = cam.project(PitchPoint(0, 0, z + 1.55)).dy;
+      canvas.drawRect(
+        Rect.fromLTRB(0, far, size.width, near),
+        Paint()..color = const Color(0x166FD182),
+      );
     }
     canvas.drawRect(
-        turf,
-        Paint()
-          ..shader = const RadialGradient(
-            center: Alignment(0, -.9),
-            radius: 1.05,
-            colors: [Color(0x21B7FCB6), Color(0x00282F22), Color(0x35102518)],
-            stops: [0, .55, 1],
-          ).createShader(turf));
-    canvas.drawLine(
-        Offset(0, pitchRear),
-        Offset(size.width, pitchRear),
-        Paint()
-          ..strokeWidth = 1.2
-          ..color = const Color(0x545AADB3));
+      turf,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(0, -.49),
+          radius: .94,
+          colors: [Color(0x28C2F8AA), Color(0x00282F22), Color(0x64102026)],
+          stops: [0, .57, 1],
+        ).createShader(turf),
+    );
 
-    // Fine grass mottling is projected from a fixed field, not screen noise.
-    final rng = math.Random(92);
-    final grass = Paint()..color = const Color(0x296AB37C);
-    final points = <Offset>[];
-    for (var i = 0; i < 2500; i++) {
-      final p = cam.project(PitchPoint(
-          (rng.nextDouble() - .5) * 21, 0, rng.nextDouble() * 23 - 7));
-      if (full.contains(p)) points.add(p);
+    // A perimeter ribbon meets the photograph at its base, behind the
+    // pitch. It stays in the same perspective as the painted goal.
+    final ledHeight = (cam.pixelsPerMetre(-10) * .48).clamp(3.0, 13.0);
+    final ribbon =
+        Rect.fromLTWH(0, pitchRear - ledHeight, size.width, ledHeight);
+    canvas.drawRect(
+      ribbon,
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [Color(0xFF10345C), Color(0xFF138285), Color(0xFF163357)],
+          stops: [0, .54, 1],
+        ).createShader(ribbon),
+    );
+    for (var i = 0; i < 7; i++) {
+      final divider = size.width / 7 * i;
+      canvas.drawLine(
+        Offset(divider, ribbon.top),
+        Offset(divider, ribbon.bottom),
+        Paint()
+          ..color = const Color(0x7F0A283E)
+          ..strokeWidth = .8,
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(divider + size.width * .029, ribbon.center.dy,
+            size.width * .041, 1.1),
+        Paint()..color = const Color(0x6F94E8E2),
+      );
     }
-    canvas.drawPoints(ui.PointMode.points, points, grass..strokeWidth = .8);
+    canvas.drawLine(
+      Offset(0, ribbon.top),
+      Offset(size.width, ribbon.top),
+      Paint()
+        ..color = const Color(0x6190D5DE)
+        ..strokeWidth = .85,
+    );
+
+    // Near grass reads as blades, while the same texture collapses to fine
+    // grain at distance. Build the paths once per cached camera.
+    final rng = math.Random(92);
+    final bright = Path(), dark = Path();
+    for (var i = 0; i < 4900; i++) {
+      final x = (rng.nextDouble() - .5) * 25;
+      final z = rng.nextDouble() * 25 - 8;
+      final a = cam.project(PitchPoint(x, 0, z));
+      final length = .014 + rng.nextDouble() * .047;
+      final b = cam.project(PitchPoint(x + .016, length, z - .022));
+      if (full.contains(a)) {
+        (i.isEven ? bright : dark)
+          ..moveTo(a.dx, a.dy)
+          ..lineTo(b.dx, b.dy);
+      }
+    }
+    canvas.drawPath(
+      dark,
+      Paint()
+        ..color = const Color(0x2915362B)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = .67,
+    );
+    canvas.drawPath(
+      bright,
+      Paint()
+        ..color = const Color(0x35B6D990)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = .55,
+    );
     final fieldLines = Paint()
       ..strokeWidth = 1.2
       ..color = const Color(0xCBE3F5E7);
@@ -364,11 +435,38 @@ class PenaltyScene3D {
 
     box(9.16, 5.5);
     box(20.16, 16.5);
-    canvas.drawCircle(cam.project(const PitchPoint(0, 0, 11)), 1.7, fieldLines);
-    _net(canvas, cam);
+    final arc = Path();
+    const radius = 9.15;
+    final start = math.asin((16.5 - PenaltyCamera3D.ballSpot.z) / radius);
+    var drawing = false;
+    for (var i = 0; i <= 32; i++) {
+      final angle = start + (math.pi - 2 * start) * i / 32;
+      final z = PenaltyCamera3D.ballSpot.z + radius * math.sin(angle);
+      if (z >= 17) {
+        drawing = false;
+        continue;
+      }
+      final p = cam.project(PitchPoint(radius * math.cos(angle), .009, z));
+      if (!drawing) {
+        drawing = true;
+        arc.moveTo(p.dx, p.dy);
+      } else {
+        arc.lineTo(p.dx, p.dy);
+      }
+    }
+    canvas.drawPath(arc, fieldLines..style = PaintingStyle.stroke);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: cam.project(const PitchPoint(0, 0, 11)),
+        width: cam.pixelsPerMetre(11) * .18,
+        height: cam.pixelsPerMetre(11) * .079,
+      ),
+      fieldLines..style = PaintingStyle.fill,
+    );
   }
 
-  void _net(Canvas canvas, PenaltyCamera3D cam) {
+  void _net(Canvas canvas, PenaltyCamera3D cam,
+      {PitchPoint? strike, double impact = 0}) {
     const half = 3.66;
     const h = 2.44;
     const backZ = -2.1;
@@ -385,24 +483,65 @@ class PenaltyScene3D {
           Paint()..color = color);
     }
 
-    quad(a, b, be, ae, const Color(0xA30A3025));
-    quad(ae, be, de, ce, const Color(0xA009202E));
-    quad(c, d, de, ce, const Color(0x6B0B2232));
+    quad(a, b, be, ae, const Color(0x56051824));
+    quad(ae, be, de, ce, const Color(0x39071B31));
+    quad(c, d, de, ce, const Color(0x28091E36));
 
-    final mesh = Paint()
-      ..strokeWidth = .55
-      ..color = const Color(0x8DABC9C8);
-    void strand(PitchPoint p, PitchPoint q) =>
-        canvas.drawLine(cam.project(p), cam.project(q), mesh);
-    for (var i = 0; i <= 24; i++) {
-      final x = -half + i / 24 * half * 2;
-      strand(PitchPoint(x, 0, backZ), PitchPoint(x, rearHeight, backZ));
-      strand(PitchPoint(x, rearHeight, backZ), PitchPoint(x, h, 0));
+    // Anchor the rear mesh to its perimeter; only the interior moves.
+    // Different points lag on a bounded wave radiating from the impact.
+    PitchPoint rear(double u, double v) {
+      final x = half * (2 * u - 1);
+      final y = rearHeight * v;
+      if (strike == null ||
+          impact == 0 ||
+          u == 0 ||
+          u == 1 ||
+          v == 0 ||
+          v == 1) {
+        return PitchPoint(x, y, backZ);
+      }
+      final dx = x - strike.x.clamp(-half + .1, half - .1);
+      final dy = y - strike.y.clamp(.24, rearHeight - .14);
+      final distance = math.sqrt(dx * dx + dy * dy * 1.6);
+      final time = impact - distance * .068;
+      if (time <= 0) return PitchPoint(x, y, backZ);
+      final envelope = math.sin(math.pi * u) * math.sin(math.pi * v);
+      final wake = math.sin(time * 14) * math.exp(-2.4 * time);
+      final displacement =
+          .88 * envelope * wake * (1 - impact) / (1 + .32 * distance);
+      return PitchPoint(x + displacement * dx * .18,
+          y + displacement * dy * .35, backZ - displacement);
     }
-    for (var i = 0; i <= 7; i++) {
-      final t = i / 7;
-      strand(PitchPoint(-half, rearHeight * t, backZ),
-          PitchPoint(half, rearHeight * t, backZ));
+
+    const columns = 28, rows = 9;
+    final lattice = List.generate(
+        columns + 1,
+        (i) => List.generate(
+            rows + 1, (j) => cam.project(rear(i / columns, j / rows))));
+    final back = Path(), side = Path();
+    for (var i = 0; i <= columns; i++) {
+      final x = -half + 2 * half * i / columns;
+      final col = lattice[i];
+      back.moveTo(col.first.dx, col.first.dy);
+      for (final p in col.skip(1)) {
+        back.lineTo(p.dx, p.dy);
+      }
+      final roof = cam.project(PitchPoint(x, h, 0));
+      side.moveTo(col.last.dx, col.last.dy);
+      side.lineTo(roof.dx, roof.dy);
+    }
+    void strand(PitchPoint p, PitchPoint q) {
+      final a = cam.project(p), b = cam.project(q);
+      side.moveTo(a.dx, a.dy);
+      side.lineTo(b.dx, b.dy);
+    }
+
+    for (var j = 0; j <= rows; j++) {
+      back.moveTo(lattice.first[j].dx, lattice.first[j].dy);
+      for (final col in lattice.skip(1)) {
+        back.lineTo(col[j].dx, col[j].dy);
+      }
+      final t = j / rows;
       for (final x in [-half, half]) {
         strand(PitchPoint(x, h * t, 0), PitchPoint(x, rearHeight * t, backZ));
         strand(PitchPoint(x, 0, backZ * t),
@@ -414,6 +553,11 @@ class PenaltyScene3D {
       strand(PitchPoint(-half, h + (rearHeight - h) * t, backZ * t),
           PitchPoint(half, h + (rearHeight - h) * t, backZ * t));
     }
+    final mesh = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .63;
+    canvas.drawPath(back, mesh..color = const Color(0x9BC2E2E1));
+    canvas.drawPath(side, mesh..color = const Color(0xB8D1EBEF));
     final posts = _SceneMesh()
       ..tube(a, c, .058, .058, const Color(0xFFEBF3FA))
       ..tube(b, d, .058, .058, const Color(0xFFEBF3FA))
@@ -691,7 +835,7 @@ class PenaltyScene3D {
 
   void _body(_SceneMesh mesh, _BodyPose pose, {required bool keeperKit}) {
     final jersey =
-        keeperKit ? const Color(0xFF23B7B2) : const Color(0xFFE73A35);
+        keeperKit ? const Color(0xFF17BCAF) : const Color(0xFFF74050);
     final shorts =
         keeperKit ? const Color(0xFF154E54) : const Color(0xFF241E29);
     final sock = keeperKit ? const Color(0xFF218B88) : const Color(0xFFB8242A);
@@ -699,7 +843,10 @@ class PenaltyScene3D {
         keeperKit ? const Color(0xFFD3FF70) : const Color(0xFFFFCC79);
     final skin = keeperKit ? const Color(0xFFBC7852) : const Color(0xFFB67A53);
     const hair = Color(0xFF251C20);
-    const boot = Color(0xFF17243A);
+    const boot = Color(0xFF192B44);
+    final trim = keeperKit ? const Color(0xFF0F7B82) : const Color(0xFF9D1D37);
+    final softAccent =
+        keeperKit ? const Color(0xFF9CFFDA) : const Color(0xFFF8E9C8);
     PitchPoint p(double x, double y, double z) =>
         pose.transform(PitchPoint(x, y, z));
     PitchPoint joint(_Joint j) => pose.joint(j);
@@ -714,10 +861,13 @@ class PenaltyScene3D {
           _Ring(p(0, hip + .53, .013), .116, .078),
         ],
         pose,
-        [shorts, shorts, jersey, jersey, jersey]);
-    mesh.tube(p(0, hip + .48, .006), p(0, hip + .625, .004), .074, .071, skin);
-    mesh.ellipsoid(p(0, hip + .69, -.005), pose, .104, .135, .097, skin);
-    mesh.ellipsoid(p(0, hip + .765, .015), pose, .103, .070, .089, hair);
+        [shorts, shorts, trim, jersey, jersey]);
+    mesh.tube(p(0, hip + .51, .005), p(0, hip + .55, .005), .087, .078, trim);
+    mesh.tube(p(0, hip + .55, .006), p(0, hip + .625, .004), .075, .071, skin);
+    mesh.ellipsoid(p(0, hip + .69, -.005), pose, .104, .135, .097, skin,
+        sides: 12);
+    mesh.ellipsoid(p(0, hip + .773, .015), pose, .104, .067, .089, hair,
+        sides: 11);
     // Nose and ears are mesh detail, caught by the front light as the keeper turns.
     mesh.ellipsoid(p(0, hip + .674, -.098), pose, .029, .035, .029, skin,
         sides: 6);
@@ -729,22 +879,45 @@ class PenaltyScene3D {
       final knee = joint(side < 0 ? _Joint.leftKnee : _Joint.rightKnee);
       final foot = side < 0 ? _Joint.leftFoot : _Joint.rightFoot;
       final ankle = _ankle(pose, foot);
-      mesh.tube(a, _mix(a, elbow, .52), .092, .073, jersey);
-      mesh.tube(_mix(a, elbow, .52), elbow, .068, .055, skin);
-      mesh.tube(elbow, hand, .054, .032, skin);
-      mesh.ellipsoid(hand, pose, .053, .058, .039, keeperKit ? accent : skin,
-          sides: 7);
+      final sleeve = _mix(a, elbow, .52);
+      mesh.tube(a, sleeve, .092, .073, jersey);
+      if (keeperKit) {
+        final wrist = _mix(elbow, hand, .84);
+        mesh.tube(sleeve, elbow, .073, .059, trim);
+        mesh.tube(elbow, wrist, .059, .038, jersey);
+        mesh.tube(wrist, hand, .043, .046, accent);
+        mesh.ellipsoid(hand, pose, .060, .060, .045, softAccent, sides: 9);
+      } else {
+        mesh.tube(_mix(a, elbow, .47), _mix(a, elbow, .58), .075, .070, trim);
+        mesh.tube(_mix(a, elbow, .58), elbow, .068, .055, skin);
+        mesh.tube(elbow, hand, .054, .032, skin);
+        mesh.ellipsoid(hand, pose, .053, .058, .039, skin, sides: 7);
+      }
       mesh.tube(legRoot, _mix(legRoot, knee, .68), .103, .080, shorts);
       mesh.tube(_mix(legRoot, knee, .68), knee, .080, .062, skin);
       mesh.tube(knee, _mix(knee, ankle, .22), .061, .065, skin);
       mesh.tube(_mix(knee, ankle, .22), ankle, .065, .041, sock);
       mesh.tube(
           _mix(knee, ankle, .29), _mix(knee, ankle, .38), .066, .065, accent);
-      mesh.ellipsoid(ankle + pose.vector(const PitchPoint(0, -.028, -.073)),
-          pose, .057, .056, .121, boot,
+      final shoe = ankle + pose.vector(const PitchPoint(0, -.028, -.073));
+      mesh.ellipsoid(shoe + pose.vector(const PitchPoint(0, -.032, -.006)),
+          pose, .059, .020, .115, trim,
           sides: 8);
+      mesh.ellipsoid(shoe, pose, .057, .056, .121, boot, sides: 10);
+      mesh.ellipsoid(shoe + pose.vector(const PitchPoint(0, .046, -.036)), pose,
+          .025, .009, .043, softAccent,
+          sides: 7);
     }
-    // Three-dimensional, double-panel number mark on the back of the kit.
+    // A small front block reads as the keeper's team crest, while the
+    // striker's back number stays readable from the playing camera.
+    if (keeperKit) {
+      mesh.face([
+        p(-.12, hip + .375, -.104),
+        p(-.077, hip + .375, -.110),
+        p(-.081, hip + .33, -.111),
+        p(-.111, hip + .323, -.106),
+      ], softAccent, reverse: true);
+    }
     final panelY = hip + .32;
     mesh.face([
       p(-.048, panelY + .055, .145),
@@ -825,10 +998,11 @@ class _Ring {
 }
 
 class _Face {
-  _Face(this.points, this.color)
+  _Face(this.points, this.color, this.shading)
       : depth = points.fold<double>(0, (sum, p) => sum + p.z) / points.length;
   final List<PitchPoint> points;
   final Color color;
+  final List<Color>? shading;
   final double depth;
 }
 
@@ -844,26 +1018,36 @@ class _SceneMesh {
           (i) => PitchPoint(math.cos(2 * math.pi * i / n), 0,
               math.sin(2 * math.pi * i / n))));
 
-  void face(List<PitchPoint> p, Color base, {bool reverse = false}) {
+  Color _lit(Color base, PitchPoint normal) {
+    final key = math.max(0.0, normal.dot(_sun));
+    final fill = math.max(0.0, normal.x * .72 - normal.z * .42);
+    int channel(int c, double tint) =>
+        (c * (.56 + .43 * key) + tint * fill).round().clamp(0, 255);
+    return Color.fromARGB(255, channel(base.red, 6), channel(base.green, 13),
+        channel(base.blue, 20));
+  }
+
+  void face(List<PitchPoint> p, Color base,
+      {bool reverse = false, List<PitchPoint>? normals}) {
     final ab = p[1] - p[0], ac = p[2] - p[0];
     final normal = (reverse ? ac.cross(ab) : ab.cross(ac)).unit;
-    final light =
-        (.60 + .41 * math.max(0, normal.dot(_sun))).clamp(0.0, 1.0).toDouble();
-    int s(int c) => (c * light).round();
-    // Channels use an anti-aliased flat shade per face. Thin seams are
-    // eliminated by drawing fully opaque faces in depth order.
     _faces.add(_Face(
-        p, Color.fromARGB(255, s(base.red), s(base.green), s(base.blue))));
+        p, _lit(base, normal), normals?.map((n) => _lit(base, n)).toList()));
   }
 
   void _skin(List<PitchPoint> a, List<PitchPoint> b, Color base,
-      {int? patchRow, bool reverse = false}) {
+      {int? patchRow,
+      bool reverse = false,
+      List<PitchPoint>? an,
+      List<PitchPoint>? bn}) {
     for (var i = 0; i < a.length; i++) {
       final j = (i + 1) % a.length;
       final panel = patchRow != null &&
           ((i + patchRow * 2) % 5 == 0 || (patchRow == 2 && i == 8));
       face([a[i], b[i], b[j], a[j]], panel ? const Color(0xFF1D2A36) : base,
-          reverse: reverse);
+          reverse: reverse,
+          normals:
+              an == null || bn == null ? null : [an[i], bn[i], bn[j], an[j]]);
     }
   }
 
@@ -887,13 +1071,14 @@ class _SceneMesh {
         ? const PitchPoint(0, 0, 1)
         : const PitchPoint(1, 0, 0);
     final u = axis.cross(ref).unit, v = u.cross(axis);
-    final a = <PitchPoint>[], b = <PitchPoint>[];
+    final a = <PitchPoint>[], b = <PitchPoint>[], normal = <PitchPoint>[];
     for (final q in _unitCircle(7)) {
       final ray = u * q.x + v * q.z;
       a.add(from + ray * r0);
       b.add(to + ray * r1);
+      normal.add(ray);
     }
-    _skin(a, b, color);
+    _skin(a, b, color, an: normal, bn: normal);
     face(a, color);
     face(b.reversed.toList(), color);
   }
@@ -901,7 +1086,7 @@ class _SceneMesh {
   void ellipsoid(PitchPoint center, _BodyPose pose, double rx, double ry,
       double rz, Color base,
       {int sides = 9, bool patches = false}) {
-    List<PitchPoint>? last;
+    List<PitchPoint>? last, lastNormals;
     final n = patches ? 8 : 5;
     for (var lat = 0; lat <= n; lat++) {
       final tilt = math.pi * (lat / n - .5);
@@ -911,8 +1096,16 @@ class _SceneMesh {
               center +
               pose.vector(PitchPoint(q.x * cos * rx, sin * ry, q.z * cos * rz)))
           .toList();
-      if (last != null) _skin(last, row, base, patchRow: patches ? lat : null);
+      final normals = _unitCircle(sides)
+          .map((q) => pose.vector(
+              PitchPoint(q.x * cos / rx, sin / ry, q.z * cos / rz).unit))
+          .toList();
+      if (last != null) {
+        _skin(last, row, base,
+            patchRow: patches ? lat : null, an: lastNormals, bn: normals);
+      }
       last = row;
+      lastNormals = normals;
     }
   }
 
@@ -921,9 +1114,25 @@ class _SceneMesh {
     final paint = Paint()..isAntiAlias = true;
     for (final f in _faces) {
       paint.color = f.color;
-      canvas.drawPath(
-          Path()..addPolygon(f.points.map(camera.project).toList(), true),
-          paint);
+      paint.shader = null;
+      final points = f.points.map(camera.project).toList();
+      final colors = f.shading;
+      if (colors != null) {
+        int light(Color c) => c.red + c.green * 2 + c.blue;
+        var low = 0, high = 0;
+        for (var i = 1; i < colors.length; i++) {
+          if (light(colors[i]) < light(colors[low])) low = i;
+          if (light(colors[i]) > light(colors[high])) high = i;
+        }
+        if (light(colors[high]) - light(colors[low]) > 15 &&
+            (points[low] - points[high]).distanceSquared > 25) {
+          paint.shader = ui.Gradient.linear(
+              points[low], points[high], [colors[low], colors[high]]);
+        } else {
+          paint.color = Color.lerp(colors[low], colors[high], .5)!;
+        }
+      }
+      canvas.drawPath(Path()..addPolygon(points, true), paint);
     }
   }
 }
