@@ -82,6 +82,7 @@ class _NameAnimalObjectGameScreenState
   String _webUrl = '';
   int _round = 0;
   int _secondsLeft = _roundSeconds;
+  int _timeBudget = _roundSeconds;
   bool _submitted = false;
   bool _finishing = false;
   bool _showNetworkQrLobby = true;
@@ -99,6 +100,10 @@ class _NameAnimalObjectGameScreenState
 
   bool get _isHost => _network?.state.mode == LocalNetworkMode.host;
   String get _myId => _network?.localPlayerId ?? 'offline';
+  bool _isHostSender(String id) => _isHost
+      ? id == _myId
+      : _network!.state.players
+          .any((player) => player.isHost && player.id == id);
   int get _totalPlayers =>
       (_network?.state.players.length ?? 0) + _webPlayers.length;
 
@@ -176,7 +181,10 @@ class _NameAnimalObjectGameScreenState
   }
 
   void _startRound() {
-    if (!_isHost || _totalPlayers < 2 || _finishing) return;
+    if (!_isHost ||
+        _totalPlayers < 2 ||
+        _finishing ||
+        (_stage != _Stage.waiting && _stage != _Stage.results)) return;
     final network = _network;
     if (network == null) return;
     final players = <Map<String, String>>[];
@@ -195,6 +203,7 @@ class _NameAnimalObjectGameScreenState
       'seconds': _roundSeconds,
       'players': players,
     };
+    _receiveRoundStart(payload);
     network.sendMove(payload, senderId: _myId);
     _webBridge?.broadcast({
       'type': 'round_start',
@@ -202,31 +211,55 @@ class _NameAnimalObjectGameScreenState
       'letter': payload['letter'],
       'seconds': _roundSeconds,
     });
-    GameFeedback.move(GameAudioTheme.word);
   }
 
   void _handleNetworkMessage(NetworkMessage message) {
     if (!mounted || message.type != NetworkMessageType.move) return;
     final action = (message.payload['action'] ?? '').toString();
-    if (action == 'categories_round_start') _receiveRoundStart(message.payload);
-    if (action == 'categories_stop') _stopAndSubmit();
+    final payload = message.payload;
+    final fromHost = _isHostSender(message.senderId);
+    if (action == 'categories_round_start' && fromHost) {
+      _receiveRoundStart(payload);
+    }
+    if (action == 'categories_stop' &&
+        fromHost &&
+        (payload['round'] == null || payload['round'] == _round)) {
+      _stopAndSubmit();
+    }
     if (action == 'categories_submit' && _isHost)
       _receiveSubmission(
         message.senderId,
         (message.payload['playerName'] ?? '').toString(),
-        (message.payload['round'] as num?)?.toInt() ?? 0,
+        _intValue(payload['round']) ?? 0,
         message.payload['answers'],
         message.payload['endAll'] == true,
       );
-    if (action == 'categories_results') _receiveResults(message.payload);
-    if (action == 'categories_score_proposal') _showVoteDialog(message.payload);
+    if (action == 'categories_results' &&
+        fromHost &&
+        !_isHost &&
+        _stage == _Stage.playing &&
+        payload['round'] == _round) {
+      _receiveResults(payload);
+    }
+    if (action == 'categories_score_proposal' &&
+        fromHost &&
+        _stage == _Stage.results &&
+        (payload['round'] == null || payload['round'] == _round)) {
+      _showVoteDialog(payload);
+    }
     if (action == 'categories_score_vote' && _isHost)
       _registerVote(
         (message.payload['proposalId'] ?? '').toString(),
         message.senderId,
         message.payload['approve'] == true,
       );
-    if (action == 'categories_score_applied') _receiveResults(message.payload);
+    if (action == 'categories_score_applied' &&
+        fromHost &&
+        !_isHost &&
+        _stage == _Stage.results &&
+        payload['round'] == _round) {
+      _receiveResults(payload, announce: false);
+    }
   }
 
   void _handleWebEvent(IphoneWebEvent event) {
@@ -235,7 +268,7 @@ class _NameAnimalObjectGameScreenState
       _receiveSubmission(
         event.playerId,
         event.playerName,
-        (event.data['round'] as num?)?.toInt() ?? 0,
+        _intValue(event.data['round']) ?? 0,
         event.data['answers'],
         event.data['endAll'] != false,
       );
@@ -254,10 +287,18 @@ class _NameAnimalObjectGameScreenState
     _roundFinishTimer = null;
   }
 
+  static int? _intValue(Object? value) => value is int ? value : null;
+
   void _receiveRoundStart(Map<String, dynamic> payload) {
-    _cancelRoundTimers();
+    final round = _intValue(payload['round']);
+    final letter = payload['letter'];
+    final players = payload['players'];
+    if (round == null ||
+        round <= _round ||
+        !_letters.contains(letter) ||
+        players is! List) return;
     final expected = <String>{};
-    for (final item in (payload['players'] as List<dynamic>? ?? const [])) {
+    for (final item in players) {
       if (item is Map) {
         final id = (item['id'] ?? '').toString();
         if (id.isNotEmpty) {
@@ -267,13 +308,18 @@ class _NameAnimalObjectGameScreenState
         }
       }
     }
+    if (!expected.contains(_myId)) return;
+    _cancelRoundTimers();
+    _proposals.clear();
     for (final c in _answers.values) {
       c.clear();
     }
     setState(() {
-      _round = (payload['round'] as num?)?.toInt() ?? _round + 1;
-      _letter = (payload['letter'] ?? '').toString();
-      _secondsLeft = (payload['seconds'] as num?)?.toInt() ?? _roundSeconds;
+      _round = round;
+      _letter = letter as String;
+      _timeBudget = (_intValue(payload['seconds']) ?? _roundSeconds)
+          .clamp(1, _roundSeconds);
+      _secondsLeft = _timeBudget;
       _expectedIds = expected;
       _roundAnswers.clear();
       _submitted = false;
@@ -283,18 +329,17 @@ class _NameAnimalObjectGameScreenState
     GameFeedback.move(GameAudioTheme.word);
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
-      if (_secondsLeft <= 1) {
-        timer.cancel();
-        _submitAnswers(endAll: true);
-      } else {
-        setState(() => _secondsLeft--);
-      }
+      final remaining = max(0, _timeBudget - timer.tick);
+      setState(() => _secondsLeft = remaining);
+      if (remaining == 0) _submitAnswers(endAll: true);
     });
   }
 
   void _submitAnswers({bool endAll = true}) {
     if (_submitted || _stage != _Stage.playing) return;
     final values = {for (final c in _categories) c: _answers[c]!.text.trim()};
+    _timer?.cancel();
+    FocusScope.of(context).unfocus();
     setState(() => _submitted = true);
     GameFeedback.tap(GameAudioTheme.word);
     _network?.sendMove({
@@ -318,7 +363,10 @@ class _NameAnimalObjectGameScreenState
     dynamic rawAnswers,
     bool endAll,
   ) {
-    if (round != _round || _stage != _Stage.playing) return;
+    if (round != _round ||
+        _stage != _Stage.playing ||
+        !_expectedIds.contains(playerId) ||
+        _roundAnswers.containsKey(playerId)) return;
     final raw = rawAnswers is Map ? rawAnswers : <dynamic, dynamic>{};
     _roundAnswers[playerId] = {
       for (final c in _categories) c: (raw[c] ?? '').toString(),
@@ -331,8 +379,9 @@ class _NameAnimalObjectGameScreenState
       _roundFinishTimer = Timer(const Duration(milliseconds: 900), () {
         if (mounted && _round == round) _finishRound();
       });
-      _network?.sendMove({'action': 'categories_stop'}, senderId: _myId);
-      _webBridge?.broadcast({'type': 'round_stop'});
+      _network?.sendMove({'action': 'categories_stop', 'round': round},
+          senderId: _myId);
+      _webBridge?.broadcast({'type': 'round_stop', 'round': round});
     } else if (_expectedIds.isNotEmpty &&
         _expectedIds.every(_roundAnswers.containsKey)) {
       _finishRound();
@@ -404,21 +453,31 @@ class _NameAnimalObjectGameScreenState
     _receiveResults(payload);
   }
 
-  void _receiveResults(Map<String, dynamic> payload) {
+  void _receiveResults(Map<String, dynamic> payload, {bool announce = true}) {
     _cancelRoundTimers();
     final points = <String, int>{}, scores = <String, int>{};
     final names = <String, String>{};
     final answers = <String, Map<String, String>>{};
-    ((payload['points'] as Map?) ?? <dynamic, dynamic>{}).forEach(
-      (k, v) => points[k.toString()] = (v as num?)?.toInt() ?? 0,
+    (payload['points'] is Map
+            ? (payload['points'] as Map)
+            : <dynamic, dynamic>{})
+        .forEach(
+      (k, v) => points[k.toString()] = _intValue(v) ?? 0,
     );
-    ((payload['scores'] as Map?) ?? <dynamic, dynamic>{}).forEach(
-      (k, v) => scores[k.toString()] = (v as num?)?.toInt() ?? 0,
+    (payload['scores'] is Map
+            ? (payload['scores'] as Map)
+            : <dynamic, dynamic>{})
+        .forEach(
+      (k, v) => scores[k.toString()] = _intValue(v) ?? 0,
     );
-    ((payload['names'] as Map?) ?? <dynamic, dynamic>{}).forEach(
+    (payload['names'] is Map ? (payload['names'] as Map) : <dynamic, dynamic>{})
+        .forEach(
       (k, v) => names[k.toString()] = v.toString(),
     );
-    ((payload['answers'] as Map?) ?? <dynamic, dynamic>{}).forEach((id, value) {
+    (payload['answers'] is Map
+            ? (payload['answers'] as Map)
+            : <dynamic, dynamic>{})
+        .forEach((id, value) {
       final item = value is Map ? value : <dynamic, dynamic>{};
       answers[id.toString()] = {
         for (final c in _categories) c: (item[c] ?? '').toString(),
@@ -434,6 +493,7 @@ class _NameAnimalObjectGameScreenState
       _finishing = false;
       _stage = _Stage.results;
     });
+    if (!announce) return;
     final List<int> totals = scores.values.toList(growable: false);
     final int myTotal = scores[_myId] ?? 0;
     final int bestTotal =
@@ -450,16 +510,18 @@ class _NameAnimalObjectGameScreenState
   }
 
   Future<void> _proposeScoreEdit(String playerId) async {
-    if (!_isHost) return;
-    final controller = TextEditingController(
-      text: '${_lastPoints[playerId] ?? 0}',
-    );
+    if (!_isHost ||
+        _stage != _Stage.results ||
+        !_expectedIds.contains(playerId)) return;
+    final round = _round;
+    var draft = '${_lastPoints[playerId] ?? 0}';
     final value = await showDialog<int>(
       context: context,
       builder: (c) => AlertDialog(
         title: Text('تعديل نقاط ${_playerNames[playerId] ?? 'لاعب'}'),
-        content: TextField(
-          controller: controller,
+        content: TextFormField(
+          initialValue: draft,
+          onChanged: (value) => draft = value,
           keyboardType: TextInputType.number,
           decoration: const InputDecoration(labelText: 'نقاط الجولة الجديدة'),
         ),
@@ -469,14 +531,16 @@ class _NameAnimalObjectGameScreenState
             child: const Text('إلغاء'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(c, int.tryParse(controller.text)),
+            onPressed: () => Navigator.pop(c, int.tryParse(draft)),
             child: const Text('إرسال للتصويت'),
           ),
         ],
       ),
     );
-    controller.dispose();
-    if (value == null) return;
+    if (!mounted ||
+        value == null ||
+        _round != round ||
+        _stage != _Stage.results) return;
     final id = 'p-${DateTime.now().microsecondsSinceEpoch}';
     final proposal = {
       'proposalId': id,
@@ -490,9 +554,16 @@ class _NameAnimalObjectGameScreenState
     _proposals[id] = proposal;
     final msg = <String, dynamic>{
       'action': 'categories_score_proposal',
-      ...proposal,
+      'round': round,
+      for (final key in [
+        'proposalId',
+        'playerId',
+        'playerName',
+        'oldPoints',
+        'newPoints'
+      ])
+        key: proposal[key],
     };
-    msg.remove('approvals');
     _network?.sendMove(msg, senderId: _myId);
     _webBridge?.broadcast({'type': 'score_proposal', ...msg});
     ScaffoldMessenger.of(context).showSnackBar(
@@ -506,6 +577,7 @@ class _NameAnimalObjectGameScreenState
   Future<void> _showVoteDialog(Map<String, dynamic> p) async {
     final id = (p['proposalId'] ?? '').toString();
     if (id.isEmpty) return;
+    final round = _round;
     final approve = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -525,6 +597,10 @@ class _NameAnimalObjectGameScreenState
         ],
       ),
     );
+    if (!mounted ||
+        approve == null ||
+        _stage != _Stage.results ||
+        round != _round) return;
     if (_isHost) {
       _registerVote(id, _myId, approve == true);
     } else {
@@ -538,7 +614,9 @@ class _NameAnimalObjectGameScreenState
 
   void _registerVote(String proposalId, String voterId, bool approve) {
     final p = _proposals[proposalId];
-    if (p == null) return;
+    if (p == null ||
+        _stage != _Stage.results ||
+        !_expectedIds.contains(voterId)) return;
     final voters = p['voters'] as Set<String>;
     if (!voters.add(voterId)) return;
     if (!approve) return;
@@ -546,7 +624,7 @@ class _NameAnimalObjectGameScreenState
     approvals.add(voterId);
     if (approvals.length < 2) return;
     final playerId = p['playerId'].toString(),
-        old = (p['oldPoints'] as num).toInt(),
+        old = _lastPoints[playerId] ?? 0,
         next = (p['newPoints'] as num).toInt();
     _lastPoints[playerId] = next;
     _scores[playerId] = (_scores[playerId] ?? 0) - old + next;
@@ -566,7 +644,7 @@ class _NameAnimalObjectGameScreenState
       'proposalId': proposalId,
       ...payload,
     });
-    _receiveResults(payload);
+    _receiveResults(payload, announce: false);
   }
 
   Future<void> _showWebQrDialog() async {
@@ -630,32 +708,36 @@ class _NameAnimalObjectGameScreenState
   }
 
   Widget _profile() => Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 430),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                const Icon(Icons.edit_note_rounded,
-                    size: 74, color: Color(0xFF6D28D9)),
-                const SizedBox(height: 12),
-                const Text('اكتب اسمك',
-                    style:
-                        TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _nameController,
-                  textAlign: TextAlign.center,
-                  decoration: const InputDecoration(labelText: 'اسم اللاعب'),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                        onPressed: _saveName,
-                        child: const Text('دخول اللعبة'))),
-              ],
+        child: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 430),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Icon(Icons.edit_note_rounded,
+                      size: 74, color: Color(0xFF6D28D9)),
+                  const SizedBox(height: 12),
+                  const Text('اكتب اسمك',
+                      style:
+                          TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _nameController,
+                    textAlign: TextAlign.center,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _saveName(),
+                    decoration: const InputDecoration(labelText: 'اسم اللاعب'),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                          onPressed: _saveName,
+                          child: const Text('دخول اللعبة'))),
+                ],
+              ),
             ),
           ),
         ),
@@ -759,6 +841,15 @@ class _NameAnimalObjectGameScreenState
                     Expanded(child: _info('الوقت', '$_secondsLeft')),
                   ],
                 ),
+                const SizedBox(height: 5),
+                LinearProgressIndicator(
+                  semanticsLabel: 'الوقت المتبقي',
+                  value: _secondsLeft / _timeBudget,
+                  borderRadius: BorderRadius.circular(8),
+                  color: _secondsLeft <= 10
+                      ? Theme.of(context).colorScheme.error
+                      : null,
+                ),
                 SizedBox(height: compact ? 5 : 8),
                 for (final c in _categories)
                   Padding(
@@ -800,180 +891,109 @@ class _NameAnimalObjectGameScreenState
   Widget _results() {
     final ids = _scores.keys.toList()
       ..sort((a, b) => (_scores[b] ?? 0).compareTo(_scores[a] ?? 0));
-    final width = MediaQuery.sizeOf(context).width;
-    final compact = width < 700;
-    final tableTextStyle = TextStyle(
-      fontSize: compact ? 9.2 : 12.5,
-      fontWeight: FontWeight.w600,
-    );
-    final headingTextStyle = TextStyle(
-      fontSize: compact ? 8.8 : 12,
-      fontWeight: FontWeight.w900,
-    );
-
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 14, vertical: 8),
-      child: Column(
-        children: [
-          Text(
-            'نتائج حرف $_letter',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: compact ? 21 : 27,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: Card(
-              clipBehavior: Clip.antiAlias,
-              child: Padding(
-                padding: EdgeInsets.all(compact ? 2 : 6),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    return FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.topCenter,
-                      child: DataTable(
-                        horizontalMargin: compact ? 4 : 10,
-                        columnSpacing: compact ? 7 : 16,
-                        dataRowMinHeight: compact ? 34 : 44,
-                        dataRowMaxHeight: compact ? 40 : 52,
-                        headingRowHeight: compact ? 32 : 42,
-                        headingRowColor:
-                            WidgetStateProperty.all(const Color(0xFFEDE4FF)),
-                        border: TableBorder.all(color: const Color(0xFFD6C8EE)),
-                        columns: [
-                          DataColumn(
-                            label: Text('اللاعب', style: headingTextStyle),
-                          ),
-                          ..._categories.map(
-                            (category) => DataColumn(
-                              label: Text(category, style: headingTextStyle),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text('الجولة', style: headingTextStyle),
-                          ),
-                          DataColumn(
-                            label: Text('المجموع', style: headingTextStyle),
-                          ),
-                          if (_isHost)
-                            DataColumn(
-                              label: Text('تعديل', style: headingTextStyle),
-                            ),
-                        ],
-                        rows: ids.map((id) {
-                          return DataRow(
-                            cells: [
-                              DataCell(
-                                SizedBox(
-                                  width: compact ? 54 : 100,
-                                  child: Text(
-                                    _playerNames[id] ?? 'لاعب',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: tableTextStyle.copyWith(
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              ..._categories.map(
-                                (category) => DataCell(
-                                  SizedBox(
-                                    width: compact ? 40 : 78,
-                                    child: Text(
-                                      _lastAnswers[id]?[category]?.isNotEmpty ==
-                                              true
-                                          ? _lastAnswers[id]![category]!
-                                          : '—',
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                      style: tableTextStyle,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              DataCell(
-                                Text(
-                                  '${_lastPoints[id] ?? 0}',
-                                  style: tableTextStyle.copyWith(
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                              ),
-                              DataCell(
-                                Text(
-                                  '${_scores[id] ?? 0}',
-                                  style: tableTextStyle.copyWith(
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                              ),
-                              if (_isHost)
-                                DataCell(
-                                  IconButton(
-                                    constraints: const BoxConstraints(
-                                      minWidth: 26,
-                                      minHeight: 26,
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                    iconSize: compact ? 15 : 20,
-                                    tooltip: 'طلب تعديل النقاط',
-                                    onPressed: () => _proposeScoreEdit(id),
-                                    icon: const Icon(Icons.edit),
-                                  ),
-                                ),
-                            ],
-                          );
-                        }).toList(),
-                      ),
-                    );
-                  },
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(18),
                 ),
-              ),
-            ),
-          ),
-          if (_isHost) ...[
-            const SizedBox(height: 6),
-            const Card(
-              color: Color(0xFFFFF4D8),
-              child: Padding(
-                padding: EdgeInsets.all(10),
                 child: Text(
-                  'تعديل النقاط يُرسل للتصويت ويحتاج موافقة لاعبين مختلفين.',
+                  'نتائج حرف $_letter',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
+                    color: colors.onPrimaryContainer,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
               ),
-            ),
-          ],
-          const SizedBox(height: 8),
-          if (_isHost)
-            FilledButton.icon(
-              onPressed: _totalPlayers >= 2 ? _startRound : null,
-              icon: const Icon(Icons.refresh),
-              label: const Text('حرف جديد'),
-            )
-          else
-            Text(
-              'بانتظار ${_network?.hostPlayerName ?? 'الداعي'} للحرف التالي',
-              textAlign: TextAlign.center,
-            ),
-        ],
-      ),
+              const SizedBox(height: 6),
+              for (final id in ids)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(children: [
+                          Expanded(
+                            child: Text(
+                              _playerNames[id] ?? 'لاعب',
+                              style: const TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w900),
+                            ),
+                          ),
+                          if (_isHost && _expectedIds.contains(id))
+                            IconButton(
+                              tooltip: 'طلب تعديل النقاط',
+                              onPressed: () => _proposeScoreEdit(id),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                        ]),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 4,
+                          children: [
+                            Text('الجولة: ${_lastPoints[id] ?? 0}'),
+                            Text('المجموع: ${_scores[id] ?? 0}'),
+                          ],
+                        ),
+                        if (_lastAnswers.containsKey(id)) ...[
+                          const Divider(height: 18),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 6,
+                            children: [
+                              for (final c in _categories)
+                                Text(
+                                    '$c: ${_lastAnswers[id]![c]?.isNotEmpty == true ? _lastAnswers[id]![c]! : '—'}',
+                                    style: const TextStyle(fontSize: 14)),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              if (_isHost)
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Text(
+                    'تعديل النقاط يحتاج موافقة لاعبين مختلفين.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: _isHost
+              ? FilledButton.icon(
+                  onPressed: _totalPlayers >= 2 ? _startRound : null,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('حرف جديد'),
+                )
+              : Text(
+                  'بانتظار ${_network?.hostPlayerName ?? 'الداعي'} للحرف التالي',
+                  textAlign: TextAlign.center,
+                ),
+        ),
+      ],
     );
   }
 
   Widget _info(String label, String value) => Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: const Color(0xFFEDE4FF),
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(

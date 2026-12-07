@@ -224,7 +224,10 @@ class HomeScreen extends StatelessWidget {
       ),
       instructions: GameInstructions(
         objective: 'تجنب السيارات وتجاوز أربعين سيارة للانتقال إلى يوم جديد.',
-        controls: 'اسحب السيارة يمينًا ويسارًا أو استخدم زري الاتجاه.',
+        controls:
+            'اسحب يمينًا ويسارًا أو استخدم أزرار الاتجاه. على الكمبيوتر استخدم الأسهم.',
+        keyRule:
+            'في اللعب الفردي، اضغط مطولًا على التسارع أو الفرامل للتحكم بالسرعة.',
       ),
       builder: (_, networkCore) =>
           RetroRoadGameScreen(networkCore: networkCore),
@@ -232,8 +235,8 @@ class HomeScreen extends StatelessWidget {
     GameDefinition(
       id: 'name_animal_object',
       name: 'اسم حيوان جماد',
-      playersText: 'عدة لاعبين محليًا أو عبر الإنترنت',
-      status: 'كل لاعب على هاتفه؛ نفس الشبكة أو شبكات مختلفة',
+      playersText: 'عدة لاعبين عبر الشبكة أو الإنترنت',
+      status: 'كل لاعب على جهازه؛ يمكن الانضمام بالـQR على نفس الشبكة',
       capabilities: const GameCapabilities(
         lan: true,
         internet: true,
@@ -241,8 +244,10 @@ class HomeScreen extends StatelessWidget {
       ),
       instructions: GameInstructions(
         objective: 'اكتب إجابة صحيحة لكل فئة تبدأ بالحرف المحدد.',
-        controls: 'املأ الحقول قبل انتهاء الوقت ثم سلّم إجاباتك.',
-        keyRule: 'الإجابة المنفردة 10 نقاط والمكررة 5 نقاط.',
+        controls:
+            'املأ الحقول قبل انتهاء الوقت. إنهاء الجولة يطلب من الجميع تسليم إجاباتهم.',
+        keyRule:
+            'الإجابة المنفردة 10 نقاط، والمكررة 5، والخاطئة أو الفارغة صفر.',
       ),
       builder: (_, networkCore) =>
           NameAnimalObjectGameScreen(networkCore: networkCore),
@@ -250,7 +255,7 @@ class HomeScreen extends StatelessWidget {
     GameDefinition(
       id: 'sheikh_beard',
       name: 'لعبة اللحية',
-      playersText: 'لاعبان أو أكثر محليًا أو عبر الإنترنت',
+      playersText: 'ضد الروبوت أو عدة لاعبين على أجهزة مختلفة',
       status: 'اختيار نقاط وتكوين خطوط مع أدوار متزامنة',
       capabilities: const GameCapabilities(
         robot: true,
@@ -261,7 +266,8 @@ class HomeScreen extends StatelessWidget {
       instructions: GameInstructions(
         objective: 'أكمل أكبر عدد من الخطوط المستقيمة واجمع نقاطها.',
         controls: 'اضغط نقطة فارغة في دورك.',
-        keyRule: 'أي خط مستقيم مكتمل يُحتسب، وقيمته عدد نقاطه.',
+        keyRule:
+            'صاحب آخر نقطة يكسب الخط المكتمل، حتى لو كانت بقية النقاط بألوان مختلفة.',
       ),
       builder: (_, networkCore) => LineGameScreen(
         kind: LineGameKind.sheikhBeard,
@@ -271,7 +277,7 @@ class HomeScreen extends StatelessWidget {
     GameDefinition(
       id: 'dots_boxes',
       name: 'المربعات',
-      playersText: 'لاعبان أو أكثر محليًا أو عبر الإنترنت',
+      playersText: 'ضد الروبوت أو عدة لاعبين على أجهزة مختلفة',
       status: 'أكمل المربع لتحصل على نقطة ودور إضافي',
       capabilities: const GameCapabilities(
         robot: true,

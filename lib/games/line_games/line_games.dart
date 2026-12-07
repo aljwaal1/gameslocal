@@ -11,6 +11,8 @@ import '../../core/audio_feedback.dart';
 import '../../core/pregame_qr_lobby.dart';
 import '../../core/network/local_network_core.dart';
 import '../../core/network/network_message.dart';
+import 'dots_boxes_match.dart';
+import 'sheikh_beard_match.dart';
 
 enum LineGameKind { sheikhBeard, dotsBoxes }
 
@@ -248,16 +250,17 @@ canvas.addEventListener('click',(event)=>{
   }else{
     let best=-1,dist=1e9;
     (state.edges||[]).forEach((edge,index)=>{
-      if(edge.ownerId)return;
       const a=state.points[edge.a],b=state.points[edge.b];
       const vx=b.x-a.x,vy=b.y-a.y;
       const length=vx*vx+vy*vy;
-      const t=Math.max(0,Math.min(1,((px-a.x)*vx+(py-a.y)*vy)/length));
+      if(length===0)return;
+      const t=((px-a.x)*vx+(py-a.y)*vy)/length;
+      if(t<.16||t>.84)return;
       const qx=a.x+t*vx,qy=a.y+t*vy;
       const d=(px-qx)**2+(py-qy)**2;
       if(d<dist){dist=d;best=index;}
     });
-    if(best>=0&&dist<650){
+    if(best>=0&&dist<961&&!state.edges[best].ownerId){
       beep(720,.055,.045);
       ws.send(JSON.stringify({type:'move',index:best}));
     }
@@ -272,15 +275,30 @@ function draw(){
   if(state.finished){
     status.textContent=state.message||'انتهت المباراة';
   }else if(turnPlayer){
-    status.innerHTML=`الدور: <span class="turn-name" style="color:\${turnPlayer.color||'#6f2dbd'}">\${turnPlayer.name}</span>`;
+    const name=document.createElement('span');
+    name.className='turn-name';
+    name.style.color=turnPlayer.color||'#6f2dbd';
+    name.textContent=turnPlayer.name||'لاعب';
+    status.replaceChildren(document.createTextNode('الدور: '),name);
   }else{
     status.textContent=state.message||'';
   }
   const scoreTotal=(state.players||[]).reduce((n,p)=>n+(p.score||0),0);
   if(scoreTotal>lastScoreTotal)beep(1040,.14,.075);
   lastScoreTotal=scoreTotal;
-  document.getElementById('scores').innerHTML=(state.players||[])
-    .map(p=>`<div class="pill"><span class="player-name" style="color:\${p.color||'#241a2e'}">\${p.name}</span><br><b>\${p.score||0}</b></div>`).join('');
+  const scorePills=(state.players||[]).map(p=>{
+    const pill=document.createElement('div');
+    pill.className='pill';
+    const name=document.createElement('span');
+    name.className='player-name';
+    name.style.color=p.color||'#241a2e';
+    name.textContent=p.name||'لاعب';
+    const value=document.createElement('b');
+    value.textContent=String(p.score||0);
+    pill.append(name,document.createElement('br'),value);
+    return pill;
+  });
+  document.getElementById('scores').replaceChildren(...scorePills);
 
   (state.boxes||[]).forEach(box=>{
     if(!box.color)return;
@@ -350,6 +368,7 @@ class _LineGameScreenState extends State<LineGameScreen> {
   bool _resultSoundPlayed = false;
   Timer? _botMoveTimer;
   final Map<String, String> _synchronizedPlayerNames = <String, String>{};
+  List<Map<String, String>> _guestRoster = const [];
   String? _authoritativeResultMessage;
   int _turnIndex = 0;
 
@@ -373,6 +392,7 @@ class _LineGameScreenState extends State<LineGameScreen> {
         <String, String>{'id': 'bot', 'name': 'الروبوت'},
       ];
     }
+    if (!_isHost && _guestRoster.isNotEmpty) return _guestRoster;
     final result = <Map<String, String>>[];
     for (final player
         in widget.networkCore?.state.players ?? const <LocalPlayer>[]) {
@@ -897,7 +917,7 @@ class _LineGameScreenState extends State<LineGameScreen> {
     for (final item in rawPlayers) {
       if (item is! Map) continue;
       final id = (item['id'] ?? '').toString();
-      if (id.isEmpty) continue;
+      if (id.isEmpty || parsedScores.containsKey(id)) continue;
       playerIds.add(id);
       parsedScores[id] = (item['score'] as num?)?.toInt() ?? 0;
       final name = item['name'];
@@ -905,6 +925,26 @@ class _LineGameScreenState extends State<LineGameScreen> {
         parsedNames[id] = name.trim();
       }
     }
+
+    // QR participants are not present in LocalNetworkCore's native roster.
+    // Keep the host's order on guests so turn and owner indices stay aligned.
+    final nativePlayers =
+        widget.networkCore?.state.players ?? const <LocalPlayer>[];
+    final nativeNames = {
+      for (final player in nativePlayers) player.id: player.name
+    };
+    final hostPresent = nativePlayers
+        .any((player) => player.isHost && playerIds.contains(player.id));
+    final synchronizedRoster =
+        fromKnownHost && hostPresent && playerIds.contains(_myId)
+            ? [
+                for (final id in playerIds)
+                  {
+                    'id': id,
+                    'name': parsedNames[id] ?? nativeNames[id] ?? 'لاعب المتصفح'
+                  },
+              ]
+            : null;
 
     final rawPoints = state['points'] as List<dynamic>? ?? const [];
     for (var index = 0;
@@ -959,6 +999,7 @@ class _LineGameScreenState extends State<LineGameScreen> {
         ? message.trim()
         : null;
     setState(() {
+      if (synchronizedRoster != null) _guestRoster = synchronizedRoster;
       _turnIndex = (state['turnIndex'] as num?)?.toInt() ?? 0;
       _scores
         ..clear()
@@ -1097,6 +1138,67 @@ class _LineGameScreenState extends State<LineGameScreen> {
           setState(() => _showNetworkQrLobby = false);
           _broadcastState();
         },
+      );
+    }
+
+    if (widget.kind == LineGameKind.sheikhBeard) {
+      return Scaffold(
+        backgroundColor: const Color(0xFF10272F),
+        appBar: AppBar(
+          title: Text(title),
+          backgroundColor: const Color(0xFF10272F),
+          foregroundColor: const Color(0xFFE5F5F6),
+          actions: <Widget>[
+            if (_isHost && _webUrl.startsWith('http'))
+              IconButton(
+                tooltip: 'QR للمتصفح',
+                onPressed: _showBrowserQr,
+                icon: const Icon(Icons.qr_code_2_rounded),
+              ),
+          ],
+        ),
+        body: SheikhBeardMatch(
+          players: players,
+          colors: _colors,
+          scores: _scores,
+          points: _points,
+          owners: _pointOwners,
+          guides: _sheikhLines,
+          claimed: _claimedSheikhLines,
+          turnId: _turnId,
+          myId: _myId,
+          result: _isBoardFull ? _resultMessage(players) : null,
+          botLevel: _isOffline ? settings.botDifficultyTextFor(_gameId) : null,
+          onMove: _requestMove,
+        ),
+      );
+    }
+
+    if (widget.kind == LineGameKind.dotsBoxes) {
+      final turnName = players
+          .where((player) => player['id'] == _turnId)
+          .map((player) => player['name'])
+          .firstOrNull;
+      return DotsBoxesMatch(
+        players: players,
+        scores: _scores,
+        turnId: _turnId,
+        points: _points,
+        edges: _edges,
+        edgeOwners: _edgeOwners,
+        boxes: _boxes,
+        boxOwners: _boxOwners,
+        status: _isBoardFull
+            ? _resultMessage(players)
+            : players.length < 2
+                ? 'بانتظار لاعب آخر'
+                : _turnId == _myId
+                    ? 'دورك · اختر خطًا'
+                    : 'الدور: ${turnName ?? ''}',
+        canPlay: !_isBoardFull && _turnId == _myId,
+        onMove: _requestMove,
+        difficulty: _isOffline ? settings.botDifficultyTextFor(_gameId) : null,
+        onQr: _isHost && _webUrl.startsWith('http') ? _showBrowserQr : null,
       );
     }
 

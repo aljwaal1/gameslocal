@@ -72,6 +72,68 @@ void main() {
     AppSettingsController.instance.soundEnabled = false;
     AppSettingsController.instance.vibrationEnabled = false;
   });
+  for (final direction in TextDirection.values) {
+    testWidgets(
+        'road arrows stay physical and keyboard mirrors touch in $direction',
+        (tester) async {
+      final core = RoadTestCore();
+      addTearDown(core.dispose);
+      await tester.pumpWidget(MaterialApp(
+        home: Directionality(
+          textDirection: direction,
+          child: RetroRoadGameScreen(networkCore: core),
+        ),
+      ));
+      core.receive();
+      await tester.pump();
+      final left = find.text('يسار');
+      final right = find.text('يمين');
+      expect(tester.getCenter(left).dx, lessThan(tester.getCenter(right).dx));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      expect(core.sent.last['x'], lessThan(.5));
+      await tester.tap(right);
+      expect(core.sent.last['x'], closeTo(.5, .001));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      expect(core.sent.last['x'], greaterThan(.5));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('malformed traffic frame leaves the last good race synchronized',
+      (tester) async {
+    final core = RoadTestCore();
+    addTearDown(core.dispose);
+    await tester
+        .pumpWidget(MaterialApp(home: RetroRoadGameScreen(networkCore: core)));
+    core.receive(x: .4);
+    await tester.pump();
+    core.incoming.add(NetworkMessage(
+      type: NetworkMessageType.move,
+      gameId: core.gameId,
+      senderId: 'host',
+      payload: {
+        'action': 'road_state',
+        'remoteX': .8,
+        'cars': [
+          {'x': 'oops'}
+        ]
+      },
+    ));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(
+        (tester.widget<CustomPaint>(roadField()).painter as RoadScenePainter)
+            .playerX,
+        .4);
+    core.receive(x: .6);
+    await tester.pump();
+    expect(
+        (tester.widget<CustomPaint>(roadField()).painter as RoadScenePainter)
+            .playerX,
+        .6);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final size in [
     const Size(320, 640),
     const Size(390, 844),

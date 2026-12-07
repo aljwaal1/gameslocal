@@ -90,7 +90,10 @@ void main() {
     state.timer.cancel();
     Future<void> advance() async {
       for (var i = 0; i < 80; i++) {
+        // Isolate pedal response from the independent progression of cruise
+        // pace as distance and traffic increase over a long test run.
         state.cars.clear();
+        state.distance = 0;
         state.tick();
         await tester.pump(const Duration(milliseconds: 4));
       }
@@ -153,6 +156,16 @@ void main() {
     await advance();
     expect(state.speed, closeTo(cruise, .001),
         reason: 'releasing controls restores cruise');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+    await advance();
+    expect(state.speed, greaterThan(cruise * 1.15));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+    await advance();
+    expect(state.speed, lessThan(cruise * .8));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+    await advance();
+    expect(state.speed, closeTo(cruise, .001));
     await tester.tap(find.text('يمين'));
     await advance();
     expect(state.playerX, greaterThan(.58));

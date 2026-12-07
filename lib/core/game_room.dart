@@ -413,9 +413,13 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      widget.game.capabilities.solo
-                          ? 'لعب فردي'
-                          : 'ضد الروبوت / على الجهاز',
+                      switch (widget.game.capabilities) {
+                        GameCapabilities(solo: true) => 'لعب فردي',
+                        GameCapabilities(robot: true, sameDevice: true) =>
+                          'ضد الروبوت / على الجهاز',
+                        GameCapabilities(robot: true) => 'ضد الروبوت',
+                        _ => 'على هذا الجهاز',
+                      },
                       style: const TextStyle(
                         color: AppColors.ink,
                         fontSize: 17,
@@ -715,11 +719,14 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
           children: <Widget>[
             Icon(Icons.person_add_alt_1_rounded, color: AppColors.muted),
             SizedBox(width: 8),
-            Text(
-              'بانتظار انضمام لاعب',
-              style: TextStyle(
-                color: AppColors.muted,
-                fontWeight: FontWeight.w800,
+            Flexible(
+              child: Text(
+                'بانتظار انضمام لاعب',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: AppColors.muted,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
           ],
@@ -758,9 +765,13 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                   ),
                 ),
                 const SizedBox(width: 7),
-                Text(
-                  player.name,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                Flexible(
+                  child: Text(
+                    player.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ),
               ],
             ),
@@ -1240,11 +1251,13 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                             children: <Widget>[
                               Icon(Icons.people_alt_rounded, color: _accent),
                               const SizedBox(width: 8),
-                              const Text(
-                                'اللاعبون في الغرفة',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
+                              const Flexible(
+                                child: Text(
+                                  'اللاعبون في الغرفة',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                  ),
                                 ),
                               ),
                             ],

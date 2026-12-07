@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/audio_feedback.dart';
 import '../../core/network/local_network_core.dart';
@@ -52,6 +53,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
   bool _foreground = true;
   final _steering = RoadSteeringMotion(response: 24);
   final _pace = RoadSpeedControl();
+  final _keyboardPedals = <bool>{};
   final _pedalPointers = <bool, int>{};
   final _pedalPulses = <bool, Timer>{};
   GameFeedbackCancellation _feedback = GameFeedbackCancellation();
@@ -68,7 +70,9 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
   }
 
   bool _pedalDown(bool braking) =>
-      _pedalPointers.containsKey(braking) || _pedalPulses.containsKey(braking);
+      _pedalPointers.containsKey(braking) ||
+      _pedalPulses.containsKey(braking) ||
+      _keyboardPedals.contains(braking);
 
   bool get _canUsePedal =>
       running && !localCrashed && !isNetworkGame && _foreground;
@@ -95,6 +99,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
 
   void _resetPedals() {
     _pedalPointers.clear();
+    _keyboardPedals.clear();
     for (final timer in _pedalPulses.values) {
       timer.cancel();
     }
@@ -119,7 +124,11 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
     final foreground = state == AppLifecycleState.resumed;
     if (_foreground == foreground) return;
     _foreground = foreground;
-    if (!_foreground && mounted) setState(_resetPedals);
+    if (mounted) {
+      setState(() {
+        if (!_foreground) _resetPedals();
+      });
+    }
     _resetFeedback();
     if (!isNetworkGame && running) {
       if (_foreground) {
@@ -381,14 +390,40 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
   bool hasCrashAt(double x) =>
       cars.any((car) => roadContactAt(x, car.x, car.y));
 
+  bool get _canSteer => _foreground && running && !localCrashed;
+
+  KeyEventResult _driveByKeyboard(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight) {
+      if (!_canSteer) return KeyEventResult.ignored;
+      if (event is KeyDownEvent || event is KeyRepeatEvent) {
+        move(key == LogicalKeyboardKey.arrowLeft ? -1 : 1);
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp) {
+      if (!_canUsePedal) return KeyEventResult.ignored;
+      final brake = key == LogicalKeyboardKey.arrowDown;
+      if (event is KeyDownEvent && !_keyboardPedals.contains(brake)) {
+        setState(() => _keyboardPedals.add(brake));
+      } else if (event is KeyUpEvent && _keyboardPedals.contains(brake)) {
+        setState(() => _keyboardPedals.remove(brake));
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   void move(double dir) {
-    if (!running || localCrashed) return;
+    if (!_canSteer) return;
     final base = isNetworkGame ? playerX : _steering.target;
     _steerTo(base + dir * (isNetworkGame ? .034 : .111) * weather.steering);
   }
 
   void dragRoad(double dx, double width) {
-    if (!running || localCrashed || width <= 0) return;
+    if (!_canSteer || width <= 0) return;
     _steerTo(dx / width);
   }
 
@@ -449,7 +484,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       return;
     }
     if (action == 'road_control' && isHost) {
-      final x = (m.payload['x'] as num?)?.toDouble();
+      final x = _finiteRoadNumber(m.payload['x']);
       if (x != null) {
         remoteX = x.clamp(.16, .84);
         setState(() {});
@@ -457,7 +492,33 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       return;
     }
     if ((action == 'road_state' || action == 'road_start') && !isHost) {
-      final rawCars = m.payload['cars'] as List<dynamic>? ?? const [];
+      final rawCars = m.payload['cars'] ?? const [];
+      if (rawCars is! List) return;
+      final nextCars = <_Traffic>[];
+      for (final entry in rawCars) {
+        if (entry is! Map) return;
+        final x = _finiteRoadNumber(entry['x']);
+        final y = _finiteRoadNumber(entry['y']);
+        final lane = _finiteRoadNumber(entry['lane']);
+        final factor = _finiteRoadNumber(entry['factor']);
+        if (x == null || y == null || lane == null || factor == null) return;
+        if (lane != lane.truncate() || lane < 0 || lane > 4 || factor <= 0) {
+          return;
+        }
+        nextCars.add(_Traffic(x, y, lane.toInt(), factor));
+      }
+      for (final key in [
+        'remoteX',
+        'playerX',
+        'score',
+        'distance',
+        'day',
+        'passed',
+        'weather'
+      ]) {
+        final raw = m.payload[key];
+        if (raw != null && _finiteRoadNumber(raw) == null) return;
+      }
       final oldWeather = weather;
       final oldDay = day;
       final wasGameOver = gameOver;
@@ -492,16 +553,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
                 : hostText;
         cars
           ..clear()
-          ..addAll(
-            rawCars.whereType<Map>().map(
-                  (e) => _Traffic(
-                    (e['x'] as num).toDouble(),
-                    (e['y'] as num).toDouble(),
-                    (e['lane'] as num).toInt(),
-                    (e['factor'] as num).toDouble(),
-                  ),
-                ),
-          );
+          ..addAll(nextCars);
       });
       _syncMotor();
       if (!wasGameOver && gameOver) {
@@ -514,6 +566,11 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
         GameFeedback.tap(GameAudioTheme.road, _feedback);
       }
     }
+  }
+
+  double? _finiteRoadNumber(Object? value) {
+    if (value is! num || !value.isFinite) return null;
+    return value.toDouble();
   }
 
   void _announceFinish() {
@@ -543,7 +600,18 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Focus(
+        autofocus: true,
+        onKeyEvent: _driveByKeyboard,
+        onFocusChange: (focused) {
+          if (mounted && !focused && _keyboardPedals.isNotEmpty) {
+            setState(_keyboardPedals.clear);
+          }
+        },
+        child: _buildScreen(context),
+      );
+
+  Widget _buildScreen(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).height < 400;
     final progress = (passed / 40).clamp(0.0, 1.0);
     return Scaffold(
@@ -762,9 +830,11 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               child: Row(
+                // A driving position is physical, not a reading direction.
+                textDirection: TextDirection.ltr,
                 children: [
                   Expanded(
-                    child: _direction(1),
+                    child: _direction(-1),
                   ),
                   if (!isNetworkGame) ...[
                     const SizedBox(width: 6),
@@ -775,7 +845,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
                   ] else
                     const SizedBox(width: 10),
                   Expanded(
-                    child: _direction(-1),
+                    child: _direction(1),
                   ),
                 ],
               ),
@@ -788,9 +858,10 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
 
   Widget _direction(int direction) {
     final right = direction == 1;
-    final onPressed = running ? () => move(direction.toDouble()) : null;
+    final onPressed = _canSteer ? () => move(direction.toDouble()) : null;
     final icon = Icon(
       right ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded,
+      textDirection: TextDirection.ltr,
       size: isNetworkGame ? 18 : 15,
     );
     final label = Text(right ? 'يمين' : 'يسار');
