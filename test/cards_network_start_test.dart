@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gameslocal/core/app_settings.dart';
 import 'package:gameslocal/core/network/local_network_core.dart';
 import 'package:gameslocal/core/network/network_message.dart';
+import 'package:gameslocal/games/cards/card_suit_glyph.dart';
 import 'package:gameslocal/games/cards/cards_game.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -52,6 +53,15 @@ class _Peer extends LocalNetworkCore {
 
 List<String> _cards(dynamic value) =>
     (value as Iterable).map((card) => '${card.rank}${card.suit}').toList();
+
+String? _renderedFace(WidgetTester tester, Finder badge) {
+  final ranks = find.descendant(of: badge, matching: find.byType(Text));
+  final suits =
+      find.descendant(of: badge, matching: find.byType(CardSuitGlyph));
+  final rank = tester.widgetList<Text>(ranks).singleOrNull;
+  final suit = tester.widgetList<CardSuitGlyph>(suits).singleOrNull;
+  return rank == null || suit == null ? null : '${rank.data}${suit.suit}';
+}
 
 void main() {
   setUp(() async {
@@ -191,8 +201,7 @@ void main() {
         find.descendant(of: find.byKey(screen), matching: find.byKey(element));
     Finder badge(Key screen) =>
         on(screen, const ValueKey('cards-last-capture-face'));
-    String? face(Key screen) =>
-        tester.widgetList<Text>(badge(screen)).singleOrNull?.data;
+    String? face(Key screen) => _renderedFace(tester, badge(screen));
 
     Widget compactScreens() => MaterialApp(
           home: Builder(
@@ -231,8 +240,22 @@ void main() {
       state.playerHand = <PlayingCardModel>[hostSeven, hostEight];
       state.botHand = <PlayingCardModel>[guestTwo, guestJack];
       state.table = <PlayingCardModel>[floorSeven];
+      state.playerScore = 31;
+      state.botScore = 24;
     }
     await tester.pumpWidget(compactScreens());
+    Finder ownScore(Key screen) => find
+        .ancestor(
+          of: find.descendant(
+              of: find.byKey(screen), matching: find.text('نقاطك')),
+          matching: find.byType(Column),
+        )
+        .first;
+    expect(find.descendant(of: ownScore(hostKey), matching: find.text('31')),
+        findsOneWidget);
+    expect(find.descendant(of: ownScore(guestKey), matching: find.text('24')),
+        findsOneWidget);
+    expect(find.text('المستوى'), findsNothing);
 
     Future<void> tapCard(Key screen) async {
       await tester.tap(on(screen, const ValueKey('playing-hand-0')));
@@ -287,9 +310,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('playing-hand-0')));
     await tester.pump();
     final face = find.byKey(const ValueKey('cards-last-capture-face'));
-    expect(tester.widget<Text>(face).data, '7♥');
+    expect(_renderedFace(tester, face), '7♥');
     await tester.pump(const Duration(milliseconds: 550));
-    expect(tester.widget<Text>(face).data, '7♣');
+    expect(_renderedFace(tester, face), '7♣');
     expect(state.botPile, [steal, capture, floor]);
     expect(state.playerPile, isEmpty);
   });

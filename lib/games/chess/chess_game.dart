@@ -7,6 +7,13 @@ import '../../core/app_settings.dart';
 import '../../core/audio_feedback.dart';
 import '../../core/network/local_network_core.dart';
 import '../../core/network/network_message.dart';
+import 'chess_piece_view.dart';
+
+const _chessCaptionStyle = TextStyle(
+  fontSize: 13,
+  fontWeight: FontWeight.w700,
+  color: Color(0xFFC8DBE1),
+);
 
 enum ChessSide { white, black }
 
@@ -36,6 +43,7 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
   List<int> targets = <int>[];
   String message = 'دور الأبيض';
   final List<List<ChessPiece?>> history = <List<ChessPiece?>>[];
+  final _displayMoveHistory = <(int, int)>[];
   final List<ChessSide> turnHistory = <ChessSide>[];
   final List<_CastlingRights> castlingHistory = <_CastlingRights>[];
   bool whiteKingMoved = false;
@@ -82,6 +90,7 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
     }
     turn = ChessSide.white;
     history.clear();
+    _displayMoveHistory.clear();
     turnHistory.clear();
     castlingHistory.clear();
     whiteKingMoved = false;
@@ -139,6 +148,7 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
       blackRightRookMoved,
     ));
     moveCount++;
+    _displayMoveHistory.add((from, to));
     board[to] = moving;
     board[from] = null;
     _applyCastlingRookMove(moving, from, to);
@@ -195,12 +205,23 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
     if (networkMessage.type != NetworkMessageType.move) return;
     final payload = networkMessage.payload;
     if (payload['action'] == 'chess_move') {
-      final from = (payload['from'] as num?)?.toInt() ?? -1;
-      final to = (payload['to'] as num?)?.toInt() ?? -1;
-      if (from >= 0 && to >= 0) _makeMove(from, to, notifyPeer: false);
+      final from = _squareFromPayload(payload['from']);
+      final to = _squareFromPayload(payload['to']);
+      if (from != null && to != null) _makeMove(from, to, notifyPeer: false);
     } else if (payload['action'] == 'chess_reset') {
       _newGame();
     }
+  }
+
+  int? _squareFromPayload(Object? value) {
+    if (value is! num ||
+        !value.isFinite ||
+        value < 0 ||
+        value >= 64 ||
+        value != value.toInt()) {
+      return null;
+    }
+    return value.toInt();
   }
 
   String _turnMessage(bool checked) {
@@ -216,6 +237,7 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
       // Undo one ply if the reply is pending, or two if it is on the board.
       do {
         board = history.removeLast();
+        _displayMoveHistory.removeLast();
         turn = turnHistory.removeLast();
         final rights = castlingHistory.removeLast();
         whiteKingMoved = rights.whiteKingMoved;
@@ -540,85 +562,282 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
             icon: const Icon(Icons.refresh))
       ]),
       body: SafeArea(
-          child: Column(children: [
-        Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-            child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(message,
-                        style: const TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.bold)),
-                  ),
-                  const SizedBox(width: 8),
-                  Chip(label: Text('نقلة $moveCount'))
-                ])),
-        if (playVsBot && !isNetworkGame)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Text(
-              "ضد الروبوت • المستوى ${settings.botDifficultyTextFor('chess')}",
-              style: const TextStyle(fontWeight: FontWeight.w700),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF192D35), Color(0xFF0C141E)],
             ),
           ),
-        Expanded(
-            child: Center(
-                child: AspectRatio(
-                    aspectRatio: 1,
-                    child: GridView.builder(
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 8),
-                      itemCount: 64,
-                      itemBuilder: (_, i) {
-                        final r = i ~/ 8, c = i % 8, dark = (r + c).isOdd;
-                        final isTarget = targets.contains(i);
-                        final isCapture = isTarget && board[i] != null;
-                        return InkWell(
-                          onTap: () => _tap(i),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: dark
-                                  ? const Color(0xFF1F5D50)
-                                  : const Color(0xFFF0E5C9),
-                              border: selected == i
-                                  ? Border.all(
-                                      color: const Color(0xFFFFB703), width: 3)
-                                  : null,
-                            ),
-                            alignment: Alignment.center,
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                if (isTarget && !isCapture)
-                                  Container(
-                                      width: 16,
-                                      height: 16,
-                                      decoration: const BoxDecoration(
-                                          color: Color(0xAA1B5E20),
-                                          shape: BoxShape.circle)),
-                                if (isTarget && isCapture)
-                                  Container(
-                                      width: 38,
-                                      height: 38,
-                                      decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                              color: Colors.red.shade700,
-                                              width: 3))),
-                                Text(board[i]?.symbol ?? '',
-                                    style: const TextStyle(
-                                        fontSize: 32,
-                                        color: Color(0xFF0F172A))),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    )))),
-      ])),
+          child: LayoutBuilder(builder: (context, box) {
+            final boardView = Center(child: _buildBoard());
+            if (box.maxWidth >= 520 && box.maxWidth > box.maxHeight * 1.4) {
+              final statusWidth = (box.maxWidth * .40).clamp(180.0, 270.0);
+              return Row(children: [
+                Expanded(child: boardView),
+                SizedBox(
+                  width: statusWidth,
+                  child: _fitStatus(statusWidth),
+                ),
+              ]);
+            }
+            return Column(children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: box.maxHeight * .40),
+                child: _fitStatus(box.maxWidth.clamp(0.0, 540.0)),
+              ),
+              Expanded(child: boardView),
+            ]);
+          }),
+        ),
+      ),
+    );
+  }
+
+  // Keep the board and its status in a fixed viewport. At extreme text
+  // sizes or short windows, only the status scales down to its allocation.
+  Widget _fitStatus(double width) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.topCenter,
+        child: SizedBox(width: width, child: _buildStatus()),
+      );
+
+  Widget _buildStatus() {
+    final checked = _isKingInCheck(turn);
+    final notice = checked ? const Color(0xFFFFAA91) : const Color(0xFF91E6CE);
+    return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(maxWidth: 540),
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1A2837),
+        border: Border.all(color: const Color(0xFF36525D)),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Row(children: [
+              ExcludeSemantics(
+                child: Icon(
+                  checked ? Icons.warning_amber_rounded : Icons.circle,
+                  size: 17,
+                  color: checked
+                      ? notice
+                      : turn == ChessSide.white
+                          ? const Color(0xFFFFEBC4)
+                          : const Color(0xFF9AB1C3),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: notice,
+                  ),
+                ),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 5),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text('نقلة $moveCount', style: _chessCaptionStyle),
+              Text(
+                isNetworkGame
+                    ? (localSide == ChessSide.white
+                        ? 'أنت تلعب بالأبيض'
+                        : 'أنت تلعب بالأسود')
+                    : playVsBot
+                        ? "ضد الروبوت • المستوى ${settings.botDifficultyTextFor('chess')}"
+                        : 'لاعبان على الجهاز',
+                style: _chessCaptionStyle,
+              ),
+            ],
+          ),
+          if (selected != null) ...[
+            const SizedBox(height: 5),
+            Text(
+              targets.isEmpty ? 'لا توجد نقلة لهذه القطعة' : 'اختر خانة مضيئة',
+              style: _chessCaptionStyle,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBoard() {
+    final reversed = isNetworkGame && !isHost;
+    final checked = _isKingInCheck(turn);
+    return Padding(
+      padding: const EdgeInsets.all(8),
+      child: AspectRatio(
+        aspectRatio: 1,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xFF273C4B),
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: const [
+              BoxShadow(
+                  color: Color(0x99000000), blurRadius: 16, spreadRadius: 1),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Directionality(
+                // Arabic chrome must never mirror ordinary chess coordinates.
+                textDirection: TextDirection.ltr,
+                child: GridView.builder(
+                  padding: EdgeInsets.zero,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 8,
+                  ),
+                  itemCount: 64,
+                  itemBuilder: (context, visibleIndex) {
+                    final index = reversed ? 63 - visibleIndex : visibleIndex;
+                    return _buildSquare(index, visibleIndex, checked);
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSquare(int index, int visibleIndex, bool checked) {
+    final row = index ~/ 8, col = index % 8;
+    final piece = board[index];
+    final kind = piece == null ? null : ChessPieceKind.fromSymbol(piece.symbol);
+    final target = targets.contains(index);
+    final isSelected = selected == index;
+    final inCheck =
+        checked && kind == ChessPieceKind.king && piece?.side == turn;
+    final lastMove = _displayMoveHistory.lastOrNull;
+    final isRecent = index == lastMove?.$1 || index == lastMove?.$2;
+    final dark = (row + col).isOdd;
+    final file = 'abcdefgh'[col];
+    final rank = '${8 - row}';
+    final coordinate = '$file$rank';
+    final base = dark ? const Color(0xFF437267) : const Color(0xFFEADFC3);
+    final squareColor = inCheck
+        ? const Color(0xFFCF776C)
+        : isSelected
+            ? const Color(0xFFF1BE62)
+            : isRecent
+                ? Color.lerp(base, const Color(0xFFF7DC60), .48)!
+                : base;
+    final coordinateColor = dark && !isSelected && !isRecent && !inCheck
+        ? const Color(0xFFFFF2CC)
+        : const Color(0xFF203437);
+    final canPlay =
+        !_gameFinished && !botThinking && (!isNetworkGame || turn == localSide);
+    final accessibleTap = canPlay && (target || piece?.side == turn);
+    final label = [
+      coordinate,
+      if (kind == null)
+        'خانة فارغة'
+      else
+        "${kind.arabicName} ${piece!.side == ChessSide.white ? 'أبيض' : 'أسود'}",
+      if (target) piece == null ? 'نقلة متاحة' : 'أخذ قطعة متاح',
+      if (isRecent) 'آخر نقلة',
+      if (inCheck) 'الملك في كش',
+    ].join('، ');
+    return Semantics(
+      key: ValueKey('chess-square-$coordinate'),
+      container: true,
+      label: label,
+      textDirection: TextDirection.rtl,
+      button: accessibleTap,
+      selected: isSelected,
+      onTap: accessibleTap ? () => _tap(index) : null,
+      excludeSemantics: true,
+      child: Material(
+        color: squareColor,
+        child: InkWell(
+          onTap: canPlay ? () => _tap(index) : null,
+          child: LayoutBuilder(builder: (context, box) {
+            final tile = box.maxWidth;
+            final coordinateStyle = TextStyle(
+              color: coordinateColor,
+              fontWeight: FontWeight.w900,
+              fontSize: (tile * .3).clamp(8.0, 12.0),
+              height: 1,
+            );
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                if (visibleIndex % 8 == 0)
+                  Positioned(
+                    top: 2,
+                    left: 2,
+                    child: Text(rank,
+                        textScaler: TextScaler.noScaling,
+                        style: coordinateStyle),
+                  ),
+                if (visibleIndex ~/ 8 == 7)
+                  Positioned(
+                    bottom: 2,
+                    right: 2,
+                    child: Text(file,
+                        textScaler: TextScaler.noScaling,
+                        style: coordinateStyle),
+                  ),
+                if (piece != null)
+                  Padding(
+                    padding: EdgeInsets.all(tile * .12),
+                    child: ChessPieceView(
+                      symbol: piece.symbol,
+                      light: piece.side == ChessSide.white,
+                    ),
+                  ),
+                if (target)
+                  Center(
+                    child: Container(
+                      width: tile * (piece == null ? .26 : .93),
+                      height: tile * (piece == null ? .26 : .93),
+                      decoration: BoxDecoration(
+                        color: piece == null ? const Color(0xFF95F9CE) : null,
+                        border: Border.all(
+                          color: piece == null
+                              ? const Color(0xFF174338)
+                              : const Color(0xFF701B29),
+                          width: piece == null ? 1.2 : 2.3,
+                        ),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                if (inCheck || isSelected)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: inCheck
+                            ? const Color(0xFF701B29)
+                            : const Color(0xFF774000),
+                        width: 2,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          }),
+        ),
+      ),
     );
   }
 }

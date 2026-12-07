@@ -5,17 +5,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gameslocal/core/network/local_network_core.dart';
 import 'package:gameslocal/core/network/network_message.dart';
 import 'package:gameslocal/games/chess/chess_game.dart';
+import 'package:gameslocal/games/chess/chess_piece_view.dart';
 
 class _Peer extends LocalNetworkCore {
-  _Peer(this.kind) : super(gameId: 'chess');
+  _Peer(this.kind, {this.mode = LocalNetworkMode.host})
+      : super(gameId: 'chess');
 
   final NetworkConnectionKind kind;
+  final LocalNetworkMode mode;
   final incoming = StreamController<NetworkMessage>.broadcast();
   final sent = <Map<String, dynamic>>[];
 
   @override
   LocalNetworkState get state => LocalNetworkState(
-        mode: LocalNetworkMode.host,
+        mode: mode,
         status: LocalNetworkStatus.connected,
         players: const <LocalPlayer>[],
         connectionKind: kind,
@@ -50,10 +53,13 @@ Finder _cell(int square) => find
     .descendant(of: find.byType(GridView), matching: find.byType(InkWell))
     .at(square);
 
-String _symbol(WidgetTester tester, int square) => tester
-    .widget<Text>(
-        find.descendant(of: _cell(square), matching: find.byType(Text)))
-    .data!;
+String _symbol(WidgetTester tester, int square) {
+  final piece =
+      find.descendant(of: _cell(square), matching: find.byType(ChessPieceView));
+  return piece.evaluate().isEmpty
+      ? ''
+      : tester.widget<ChessPieceView>(piece).symbol;
+}
 
 Future<void> _move(WidgetTester tester, int from, int to) async {
   await tester.tap(_cell(from));
@@ -88,6 +94,7 @@ void main() {
       expect(_symbol(tester, 12), '♟');
       core.receive({'action': 'chess_move', 'from': 12, 'to': 28});
       await tester.pump();
+      await tester.pump();
       expect(_symbol(tester, 28), '♟');
       expect(find.text('دور الأبيض'), findsOneWidget);
       expect(core.sent, hasLength(1));
@@ -99,6 +106,56 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  for (final kind in NetworkConnectionKind.values) {
+    testWidgets(
+        '${kind.name} guest rotates the board but sends canonical moves',
+        (tester) async {
+      final core = _Peer(kind, mode: LocalNetworkMode.client);
+      addTearDown(core.dispose);
+      await tester.pumpWidget(MaterialApp(
+        home: ChessGameScreen(networkCore: core),
+      ));
+      final e7 = find.byKey(const ValueKey('chess-square-e7'));
+      final e5 = find.byKey(const ValueKey('chess-square-e5'));
+      expect(tester.getCenter(e7).dy, greaterThan(tester.getCenter(e5).dy));
+      expect(find.text('أنت تلعب بالأسود'), findsOneWidget);
+      await tester.tap(e7);
+      await tester.pump();
+      expect(core.sent, isEmpty);
+      expect(find.text('اختر خانة مضيئة'), findsNothing);
+      core.receive({'action': 'chess_move', 'from': 52, 'to': 36});
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(e7);
+      await tester.pump();
+      await tester.tap(e5);
+      await tester.pump();
+      expect(core.sent.single, {'action': 'chess_move', 'from': 12, 'to': 28});
+      expect(find.text('نقلة 2'), findsOneWidget);
+    });
+  }
+
+  testWidgets('garbled remote coordinates do not corrupt the round',
+      (tester) async {
+    final core =
+        _Peer(NetworkConnectionKind.local, mode: LocalNetworkMode.client);
+    addTearDown(core.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: ChessGameScreen(networkCore: core),
+    ));
+    for (final from in [64, -1, '52', 52.8, double.nan]) {
+      core.receive({'action': 'chess_move', 'from': from, 'to': 36});
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('نقلة 0'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    core.receive({'action': 'chess_move', 'from': 52, 'to': 36});
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('نقلة 1'), findsOneWidget);
+  });
 
   testWidgets('robot status and board fit a narrow screen with larger text',
       (tester) async {

@@ -521,82 +521,107 @@ class _CardsGameScreenState extends State<CardsGameScreen> {
             ],
           ),
           body: SafeArea(
-            child: CardTableViewport(
+            child: LayoutBuilder(builder: (context, constraints) {
+              final playingAsGuest = isNetworkGame && !isHost;
+              final wide = constraints.maxWidth >= 540 &&
+                  constraints.maxWidth > constraints.maxHeight;
+              final minLandscapeHeight =
+                  112 * max(1.0, MediaQuery.textScalerOf(context).scale(1)) +
+                      80;
+              final landscape =
+                  wide && constraints.maxHeight >= minLandscapeHeight;
+              final status = _StatusCard(
+                message: message,
+                compact: landscape,
+                playerScore: playingAsGuest ? botScore : playerScore,
+                opponentScore: playingAsGuest ? playerScore : botScore,
+                deckCount: deck.length,
+                playerSteals: playingAsGuest ? botSteals : playerSteals,
+                opponentSteals: playingAsGuest ? playerSteals : botSteals,
+                botLevel: isNetworkGame
+                    ? null
+                    : settings.botDifficultyTextFor('cards'),
+              );
+              final opponent = _OpponentPanel(
+                count: (playingAsGuest ? playerHand : botHand).length,
+                pile: (playingAsGuest ? playerPile : botPile).length,
+                name: isNetworkGame ? 'المنافس' : 'الكمبيوتر',
+                lastCapture: _lastCaptureFace,
+                exposed: _opponentCollections.isEmpty
+                    ? null
+                    : _opponentCollections.last.first,
+                exposedCount: _opponentCollections.isEmpty
+                    ? 0
+                    : _opponentCollections.last.length,
+              );
+              final tableSurface = _TableSurface(
+                color: tableColor,
+                cards: table,
+                compact: landscape,
+              );
+              final hand = PlayingCardHand(
+                cards: localHand,
+                enabled: isLocalTurn && !roundFinished,
+                highlightFor: canCaptureOrSteal,
+                onSelected: (index) => playPlayerCard(localHand[index]),
+              );
+              final nextRound = SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _startNextRound,
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('جولة جديدة'),
+                ),
+              );
+              if (landscape) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 3, 10, 7),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: SingleChildScrollView(child: status),
+                            ),
+                            if (roundFinished) nextRound else hand,
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            opponent,
+                            const SizedBox(height: 6),
+                            Expanded(child: tableSurface),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              return CardTableViewport(
                 child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 3, 10, 7),
-              child: Column(
-                children: [
-                  _StatusCard(
-                    message: message,
-                    playerScore: playerScore,
-                    botScore: botScore,
-                    deckCount: deck.length,
-                    tableCount: table.length,
-                    playerSteals: playerSteals,
-                    botSteals: botSteals,
-                    botLevel: settings.botDifficultyTextFor('cards'),
+                  padding: const EdgeInsets.fromLTRB(10, 3, 10, 7),
+                  child: Column(
+                    children: [
+                      status,
+                      const SizedBox(height: 8),
+                      opponent,
+                      const SizedBox(height: 8),
+                      Expanded(child: tableSurface),
+                      const SizedBox(height: 8),
+                      hand,
+                      if (roundFinished) nextRound,
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  _OpponentPanel(
-                    count: (isNetworkGame && !isHost ? playerHand : botHand)
-                        .length,
-                    pile: (isNetworkGame && !isHost ? playerPile : botPile)
-                        .length,
-                    name: isNetworkGame ? 'المنافس' : 'الكمبيوتر',
-                    lastCapture: _lastCaptureFace,
-                    exposed: _opponentCollections.isEmpty
-                        ? null
-                        : _opponentCollections.last.first,
-                    exposedCount: _opponentCollections.isEmpty
-                        ? 0
-                        : _opponentCollections.last.length,
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                            colors: [tableColor, tableColor.withOpacity(0.72)]),
-                        borderRadius: BorderRadius.circular(22),
-                      ),
-                      child: table.isEmpty
-                          ? const Center(
-                              child: Text('لا توجد أوراق على الأرض',
-                                  style: TextStyle(color: Colors.white)))
-                          : SingleChildScrollView(
-                              child: Wrap(
-                              alignment: WrapAlignment.center,
-                              runAlignment: WrapAlignment.center,
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final card in table)
-                                  PlayingCardView(card: card, compact: true)
-                              ],
-                            )),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  PlayingCardHand(
-                    cards: localHand,
-                    enabled: isLocalTurn && !roundFinished,
-                    highlightFor: canCaptureOrSteal,
-                    onSelected: (index) => playPlayerCard(localHand[index]),
-                  ),
-                  if (roundFinished)
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: _startNextRound,
-                        icon: const Icon(Icons.play_arrow),
-                        label: const Text('جولة جديدة'),
-                      ),
-                    ),
-                ],
-              ),
-            )),
+                ),
+              );
+            }),
           ),
         );
       },
@@ -604,63 +629,205 @@ class _CardsGameScreenState extends State<CardsGameScreen> {
   }
 }
 
+class _TableSurface extends StatelessWidget {
+  const _TableSurface({
+    required this.color,
+    required this.cards,
+    required this.compact,
+  });
+
+  final Color color;
+  final List<PlayingCardModel> cards;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        key: const ValueKey('shadda-table'),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color.lerp(color, const Color(0xff0c615b), .40)!,
+              Color.lerp(color, const Color(0xff071c2b), .55)!,
+            ],
+          ),
+          border: Border.all(color: const Color(0x447dd3c7)),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 9),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'أوراق الطاولة · ${cards.length}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Color(0xffbce6df),
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (cards.isEmpty)
+                const Text(
+                  'لا توجد أوراق على الأرض',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white),
+                )
+              else if (compact)
+                LayoutBuilder(builder: (context, constraints) {
+                  final scale =
+                      max(1.0, MediaQuery.textScalerOf(context).scale(1));
+                  final columns = constraints.maxWidth >= 136 * scale ? 2 : 1;
+                  final tileWidth =
+                      (constraints.maxWidth - (columns - 1) * 6) / columns;
+                  return Wrap(
+                    spacing: 6,
+                    runSpacing: 5,
+                    children: [
+                      for (final card in cards)
+                        SizedBox(
+                          width: tileWidth,
+                          height: 34 * scale,
+                          child: _LandscapeTableCard(card: card, scale: scale),
+                        ),
+                    ],
+                  );
+                })
+              else
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final card in cards)
+                      PlayingCardView(card: card, compact: true),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      );
+}
+
+// Landscape uses a horizontal face to fit two readable rows beside the hand.
+class _LandscapeTableCard extends StatelessWidget {
+  const _LandscapeTableCard({required this.card, required this.scale});
+
+  final PlayingCardModel card;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = card.red ? const Color(0xffa91326) : const Color(0xff111827);
+    return Semantics(
+      label: '${card.rank} ${CardSuitGlyph.suitName(card.suit)}',
+      excludeSemantics: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: ink.withValues(alpha: .32)),
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Row(
+          textDirection: TextDirection.ltr,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              card.rank,
+              key: const ValueKey('table-card-rank'),
+              style: TextStyle(
+                  color: ink,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w900,
+                  height: 1),
+            ),
+            const SizedBox(width: 2),
+            CardSuitGlyph(suit: card.suit, color: ink, size: 18 * scale),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _StatusCard extends StatelessWidget {
   const _StatusCard({
     required this.message,
+    required this.compact,
     required this.playerScore,
-    required this.botScore,
+    required this.opponentScore,
     required this.deckCount,
-    required this.tableCount,
     required this.playerSteals,
-    required this.botSteals,
+    required this.opponentSteals,
     required this.botLevel,
   });
 
   final String message;
+  final bool compact;
   final int playerScore;
-  final int botScore;
+  final int opponentScore;
   final int deckCount;
-  final int tableCount;
   final int playerSteals;
-  final int botSteals;
-  final String botLevel;
+  final int opponentSteals;
+  final String? botLevel;
 
   @override
   Widget build(BuildContext context) {
     return Card(
+      margin: compact ? const EdgeInsets.symmetric(horizontal: 4) : null,
       child: Padding(
-        padding: const EdgeInsets.all(7),
+        padding: EdgeInsets.symmetric(horizontal: 7, vertical: compact ? 3 : 7),
         child: Column(
           children: [
             Row(
               children: [
-                const Icon(Icons.style, color: Color(0xFF7B2CBF)),
+                const Icon(Icons.style, color: Color(0xFF8452BE), size: 19),
                 const SizedBox(width: 8),
                 Expanded(
-                    child: Text(message,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.bold))),
+                    child: Semantics(
+                  liveRegion: true,
+                  child: Text(message,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.bold)),
+                )),
               ],
             ),
             const SizedBox(height: 4),
             Row(
               children: [
                 _MiniStat(label: 'نقاطك', value: '$playerScore'),
-                _MiniStat(label: 'الكمبيوتر', value: '$botScore'),
-                _MiniStat(label: 'المستوى', value: botLevel),
+                _MiniStat(label: 'المنافس', value: '$opponentScore'),
+                if (botLevel case final level?)
+                  _MiniStat(label: 'المستوى', value: level),
                 _MiniStat(label: 'الرزمة', value: '$deckCount'),
+                if (compact)
+                  _MiniStat(
+                    label: 'السرقات',
+                    hint:
+                        'سرقاتك: $playerSteals، سرقات المنافس: $opponentSteals',
+                    value: '$playerSteals / $opponentSteals',
+                  ),
               ],
             ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(
-                    child: Text('سرقاتك / له: $playerSteals / $botSteals',
-                        maxLines: 2, style: const TextStyle(fontSize: 10))),
-              ],
-            ),
+            if (!compact) ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'سرقاتك / له: $playerSteals / $opponentSteals',
+                      maxLines: 2,
+                      style: const TextStyle(fontSize: 10),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -686,15 +853,21 @@ class _OpponentPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final scale = max(1.0, MediaQuery.textScalerOf(context).scale(1));
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-          color: Colors.white, borderRadius: BorderRadius.circular(18)),
+          color: colors.surface, borderRadius: BorderRadius.circular(18)),
       child: Column(
         children: [
           Row(
             children: [
-              const Icon(Icons.smart_toy, color: AppColors.primary),
+              Icon(
+                name == 'الكمبيوتر' ? Icons.smart_toy : Icons.person_outline,
+                color: colors.primary,
+                size: 20,
+              ),
               const SizedBox(width: 8),
               Expanded(
                   child: Text('$name: $count ورقات • المجموع: $pile',
@@ -707,7 +880,7 @@ class _OpponentPanel extends StatelessWidget {
                     key: const ValueKey('cards-opponent-exposed'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: card.red ? const Color(0xffb01025) : Colors.black,
+                      color: colors.onSurfaceVariant,
                       fontWeight: FontWeight.w800,
                       fontSize: 13,
                     ),
@@ -720,16 +893,17 @@ class _OpponentPanel extends StatelessWidget {
             const SizedBox(height: 4),
             Semantics(
               liveRegion: true,
-              label: 'آخر ورقة ملمومة: ${card.rank} ${card.suit}',
+              label:
+                  'آخر ورقة ملمومة: ${card.rank} ${CardSuitGlyph.suitName(card.suit)}',
               excludeSemantics: true,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Flexible(
+                  Flexible(
                     child: Text(
                       'آخر ورقة ملمومة',
                       style: TextStyle(
-                        color: AppColors.primaryDark,
+                        color: colors.onSurface,
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                       ),
@@ -737,23 +911,35 @@ class _OpponentPanel extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   DecoratedBox(
+                    key: const ValueKey('cards-last-capture-face'),
                     decoration: BoxDecoration(
-                      color: const Color(0xfff7f8fc),
-                      border: Border.all(color: const Color(0xffcbcede)),
+                      color: const Color(0xfffff8e4),
+                      border: Border.all(color: const Color(0xffd0a034)),
                       borderRadius: BorderRadius.circular(7),
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Text(
-                        '${card.rank}${card.suit}',
-                        key: const ValueKey('cards-last-capture-face'),
+                      padding: const EdgeInsets.symmetric(horizontal: 7),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         textDirection: TextDirection.ltr,
-                        style: TextStyle(
-                          color:
-                              card.red ? const Color(0xffb01025) : Colors.black,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 21,
-                        ),
+                        children: [
+                          Text(card.rank,
+                              style: TextStyle(
+                                color: card.red
+                                    ? const Color(0xffa91326)
+                                    : const Color(0xff111827),
+                                fontWeight: FontWeight.w900,
+                                fontSize: 20,
+                              )),
+                          const SizedBox(width: 3),
+                          CardSuitGlyph(
+                            suit: card.suit,
+                            size: 17 * scale,
+                            color: card.red
+                                ? const Color(0xffa91326)
+                                : const Color(0xff111827),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -768,34 +954,44 @@ class _OpponentPanel extends StatelessWidget {
 }
 
 class _MiniStat extends StatelessWidget {
-  const _MiniStat({required this.label, required this.value});
+  const _MiniStat({required this.label, required this.value, this.hint});
   final String label;
   final String value;
+  final String? hint;
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 3),
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        decoration: BoxDecoration(
-            color: AppColors.primary.withOpacity(0.08),
-            borderRadius: BorderRadius.circular(12)),
-        child: Column(
-          children: [
-            Text(value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontWeight: FontWeight.w900, color: AppColors.primaryDark)),
-            Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 10, color: AppColors.muted)),
-          ],
-        ),
+    final colors = Theme.of(context).colorScheme;
+    final tile = Container(
+      margin: const EdgeInsets.symmetric(horizontal: 3),
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      decoration: BoxDecoration(
+          color: colors.primary.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        children: [
+          Text(value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontWeight: FontWeight.w900, color: colors.onSurface)),
+          Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 10, color: colors.onSurfaceVariant)),
+        ],
       ),
+    );
+    return Expanded(
+      child: hint == null
+          ? tile
+          : Tooltip(
+              message: hint!,
+              excludeFromSemantics: true,
+              child:
+                  Semantics(label: hint, excludeSemantics: true, child: tile),
+            ),
     );
   }
 }
@@ -821,21 +1017,51 @@ class PlayingCardHand extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           for (var i = 0; i < cards.length; i++)
             Padding(
-              padding: EdgeInsets.only(right: i == cards.length - 1 ? 0 : 8),
-              child: InkWell(
-                key: ValueKey('playing-hand-$i'),
-                borderRadius: BorderRadius.circular(12),
+              padding: EdgeInsetsDirectional.only(
+                end: i == cards.length - 1 ? 0 : 8,
+              ),
+              child: _HandCard(
+                index: i,
+                card: cards[i],
                 onTap: enabled ? () => onSelected(i) : null,
-                child: Opacity(
-                  opacity: enabled ? 1 : .5,
-                  child: PlayingCardView(
-                      card: cards[i],
-                      highlight: highlightFor?.call(cards[i]) ?? false),
-                ),
+                highlight: enabled && (highlightFor?.call(cards[i]) ?? false),
               ),
             ),
         ]),
       );
+}
+
+class _HandCard extends StatelessWidget {
+  const _HandCard({
+    required this.index,
+    required this.card,
+    required this.onTap,
+    required this.highlight,
+  });
+
+  final int index;
+  final PlayingCardModel card;
+  final VoidCallback? onTap;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final identity = '${card.rank} ${CardSuitGlyph.suitName(card.suit)}';
+    final name = onTap == null ? identity : 'العب $identity';
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      onTap: onTap,
+      label: highlight ? '$name، يمكن الأخذ' : name,
+      excludeSemantics: true,
+      child: InkWell(
+        key: ValueKey('playing-hand-$index'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: PlayingCardView(card: card, highlight: highlight),
+      ),
+    );
+  }
 }
 
 class PlayingCardView extends StatelessWidget {
