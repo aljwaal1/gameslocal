@@ -76,6 +76,39 @@ void main() {
     return tester.state(find.byType(AirHockeyGameScreen));
   }
 
+  testWidgets('touching the active mode does not discard a goal',
+      (tester) async {
+    final dynamic state = await mount(tester);
+    state.puck = const Offset(.5, -.1);
+    state.velocity = Offset.zero;
+    state.lastMicros = 1;
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(state.bottomScore, 1);
+
+    await tester.tap(find.text('ضد الروبوت'));
+    await tester.pump();
+    expect(state.bottomScore, 1);
+    expect(state.botMode, isTrue);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('single-device friend goal names the correct player',
+      (tester) async {
+    final dynamic state = await mount(tester, size: const Size(640, 320));
+    await tester.tap(find.text('مع صديق'));
+    await tester.pump();
+    state.puck = const Offset(.5, 1.1);
+    state.velocity = Offset.zero;
+    state.lastMicros = 1;
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(state.topScore, 1);
+    expect(find.text('هدف للاعب ٢!'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'friend mode resets bot state and both paddles remain controllable',
     (tester) async {

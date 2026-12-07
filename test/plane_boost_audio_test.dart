@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gameslocal/core/app_settings.dart';
 import 'package:gameslocal/games/fuel_plane/fuel_plane_game.dart';
 
-import 'plane_screen_behavior_test.dart' show scene, unmount;
+import 'plane_screen_behavior_test.dart' show painter, scene, unmount;
 
 void main() {
   testWidgets('boost changes the live engine pitch without restarting its loop',
@@ -66,6 +66,7 @@ void main() {
       await gesture.moveBy(const Offset(0, -32));
       await tester.pump();
       expect(find.text('تسريع'), findsOneWidget);
+      expect(painter(tester).boosting, isTrue);
       return gesture;
     }
 
@@ -74,6 +75,7 @@ void main() {
     await released.up();
     await tester.pump();
     expect(find.text('تسريع'), findsNothing);
+    expect(painter(tester).boosting, isFalse);
     expect(rates(), [1.18, 1]);
     expect(calls.where((c) => c.method == 'resume'), hasLength(1));
 
@@ -82,6 +84,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.pump();
     expect(find.text('تسريع'), findsNothing);
+    expect(painter(tester).boosting, isFalse);
     expect(
       calls.skip(callsBeforePause).any((call) =>
           call.method == 'stop' &&

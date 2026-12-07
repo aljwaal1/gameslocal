@@ -36,6 +36,7 @@ class PlaneScenePainter extends CustomPainter {
     required this.localX,
     this.remoteX,
     this.localAlive = true,
+    this.boosting = false,
     this.remoteAlive = true,
     required this.distance,
     required this.obstacles,
@@ -51,7 +52,7 @@ class PlaneScenePainter extends CustomPainter {
   final double? gateY;
   final double gateRatio;
   final double? remoteX;
-  final bool localAlive, remoteAlive;
+  final bool localAlive, remoteAlive, boosting;
   final int distance;
   final List<PlaneObstacle> obstacles;
   final List<PlaneProjectile> projectiles;
@@ -113,6 +114,7 @@ class PlaneScenePainter extends CustomPainter {
         span,
         _Aircraft.local,
         bank: motion?.localBank ?? 0,
+        boostedExhaust: boosting,
         muzzle: motion?.muzzleOpacity(remote: false) ?? 0,
       );
     }
@@ -580,6 +582,7 @@ class PlaneScenePainter extends CustomPainter {
     _Aircraft kind, {
     double bank = 0,
     double muzzle = 0,
+    bool boostedExhaust = false,
     double? rotation,
   }) {
     final hostile = kind == _Aircraft.enemy;
@@ -646,9 +649,15 @@ class PlaneScenePainter extends CustomPainter {
     canvas.drawPath(tail, paint..color = kind.highlight);
 
     for (final side in [-1, 1]) {
+      // Throttle adds a longer warm exhaust core without changing sprite
+      // geometry, world time, collision bounds or any network payload.
+      final exhaustLength =
+          (boostedExhaust ? 86.0 : 59.0) + (distance % 4) * 1.3;
+      final exhaustTint =
+          boostedExhaust ? const Color(0xffffbc5c) : kind.highlight;
       final exhaust = Path()
         ..moveTo(side * 14, 29)
-        ..quadraticBezierTo(side * 12, 41, side * 18, 59 + (distance % 4) * 1.3)
+        ..quadraticBezierTo(side * 12, 41, side * 18, exhaustLength)
         ..quadraticBezierTo(side * 23, 43, side * 22, 29)
         ..close();
       paint.shader = LinearGradient(
@@ -656,8 +665,8 @@ class PlaneScenePainter extends CustomPainter {
         end: Alignment.bottomCenter,
         colors: [
           kind.trim,
-          kind.highlight.withAlpha(170),
-          kind.highlight.withAlpha(0),
+          exhaustTint.withAlpha(boostedExhaust ? 230 : 170),
+          exhaustTint.withAlpha(0),
         ],
       ).createShader(exhaust.getBounds());
       canvas.drawPath(exhaust, paint);
@@ -794,6 +803,7 @@ class PlaneScenePainter extends CustomPainter {
       oldDelegate.localX != localX ||
       oldDelegate.remoteX != remoteX ||
       oldDelegate.localAlive != localAlive ||
+      oldDelegate.boosting != boosting ||
       oldDelegate.remoteAlive != remoteAlive ||
       oldDelegate.distance != distance ||
       oldDelegate.obstacles != obstacles ||

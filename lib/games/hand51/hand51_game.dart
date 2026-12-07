@@ -438,276 +438,339 @@ class _Hand51GameScreenState extends State<Hand51GameScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final top = discard.isEmpty ? null : discard.last;
     return Scaffold(
-        backgroundColor: const Color(0xFF17181D),
-        appBar: AppBar(
-            title: const Text('Hand 51'),
-            centerTitle: true,
-            backgroundColor: const Color(0xFF17181D),
-            foregroundColor: Colors.white),
-        body: SafeArea(
-            child: CardTableViewport(
-                child: Column(children: [
-          Padding(
-              padding: const EdgeInsets.all(10),
-              child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                      color: const Color(0xFF1D4E3F),
-                      borderRadius: BorderRadius.circular(18)),
-                  child: Column(children: [
-                    Row(children: [
-                      stat('الجولة', '$round/3'),
-                      stat('نقاطك', '$myPenalty'),
-                      stat('الروبوت', '$botPenalty'),
-                      stat('يده', '${bot.length}')
-                    ]),
-                    const SizedBox(height: 6),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      transitionBuilder: (child, animation) => FadeTransition(
-                          opacity: animation,
-                          child: ScaleTransition(
-                              scale: Tween<double>(begin: .96, end: 1)
-                                  .animate(animation),
-                              child: child)),
-                      child: Container(
-                        key: ValueKey<String>(message),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                            color: myOpened
-                                ? const Color(0x3322C55E)
-                                : Colors.white10,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                                color: myOpened
-                                    ? const Color(0x6622C55E)
-                                    : Colors.white12)),
-                        child: Text(message,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800)),
-                      ),
-                    )
-                  ]))),
-          Expanded(
-              child: Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 10),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Color(0xFF147A43), Color(0xFF0C5A35)]),
-                      borderRadius: BorderRadius.circular(28),
-                      border:
-                          Border.all(color: const Color(0xFFC8A45B), width: 3),
-                      boxShadow: const [
-                        BoxShadow(
-                            color: Color(0x66000000),
-                            blurRadius: 18,
-                            offset: Offset(0, 10))
-                      ]),
-                  child: SingleChildScrollView(
-                      child: Column(children: [
-                    Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Expanded(
-                              child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                const Icon(Icons.smart_toy_rounded,
-                                    color: Colors.white70, size: 24),
-                                const SizedBox(height: 4),
-                                Text('الروبوت • ${bot.length} ورقة',
-                                    textAlign: TextAlign.center,
-                                    maxLines: 2,
-                                    style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 12)),
-                                const SizedBox(height: 4),
-                                Row(mainAxisSize: MainAxisSize.min, children: [
-                                  for (var i = 0; i < min(bot.length, 4); i++)
-                                    Padding(
-                                        padding: const EdgeInsets.only(left: 2),
-                                        child: backCard(small: true))
-                                ]),
-                              ])),
-                          const SizedBox(width: 8),
-                          deckButton('الرزمة\n${deck.length}', drawDeck),
-                          const SizedBox(width: 12),
-                          InkWell(
-                            onTap: myTurn && !finished
-                                ? (drew ? throwSelected : drawDiscard)
-                                : null,
-                            child: top == null
-                                ? deckSlot('الرمي')
-                                : Stack(alignment: Alignment.center, children: [
-                                    card(top, small: true),
-                                    if (drew && picks.length == 1)
-                                      Positioned.fill(
-                                          child: Container(
-                                              decoration: BoxDecoration(
-                                                  borderRadius:
-                                                      BorderRadius.circular(7),
-                                                  border: Border.all(
-                                                      color: const Color(
-                                                          0xFFFFD166),
-                                                      width: 3)))),
-                                  ]),
-                          ),
-                        ]),
-                    const SizedBox(height: 8),
-                    if (melds.isEmpty && pendingOpening.isEmpty)
-                      const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 12),
-                          child: Text('اسحب ورقة ثم كوّن مجموعات أو تسلسلات',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  color: Colors.white70,
-                                  fontWeight: FontWeight.w700)))
-                    else
-                      Wrap(
-                          alignment: WrapAlignment.center,
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (var i = 0; i < melds.length; i++)
-                              InkWell(
-                                  onTap: () => addToMeld(i),
-                                  child: Container(
-                                    padding: const EdgeInsets.all(5),
-                                    decoration: BoxDecoration(
-                                        color: Colors.black12,
-                                        borderRadius: BorderRadius.circular(12),
-                                        border:
-                                            Border.all(color: Colors.white12)),
-                                    child: meldCards(melds[i]),
-                                  )),
-                            for (final group in pendingOpening)
-                              Container(
-                                padding: const EdgeInsets.all(5),
-                                decoration: BoxDecoration(
-                                    color: const Color(0x33FFD166),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                        color: const Color(0xFFFFD166),
-                                        width: 2)),
-                                child: meldCards(group),
-                              ),
+      backgroundColor: const Color(0xFF111820),
+      appBar: AppBar(
+        title: const Text('هاند ٥١'),
+        backgroundColor: const Color(0xFF111820),
+        foregroundColor: Colors.white,
+        centerTitle: true,
+      ),
+      body: SafeArea(
+        child: LayoutBuilder(builder: (context, box) {
+          final scale = MediaQuery.textScalerOf(context).scale(1);
+          final wide = box.maxWidth >= 560 &&
+              box.maxWidth > box.maxHeight &&
+              box.maxHeight >= (112 * max(1, scale) + 72);
+          final status = _matchStatus();
+          final table = _table(compact: wide);
+          final hand = Hand51HandView(
+            cardCount: me.length,
+            selectedIndices: {
+              for (var i = 0; i < me.length; i++)
+                if (selected.contains(me[i].id)) i
+            },
+            enabled: myTurn && drew && !finished,
+            semanticLabelFor: _handCardLabel,
+            onSelected: _selectHandCard,
+            cardBuilder: (context, index) =>
+                card(me[index], picked: selected.contains(me[index].id)),
+          );
+          final specialActions = _specialActions();
+          if (wide) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 5),
+              child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 4,
+                      child: _Felt(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(7),
+                          child: Column(children: [
+                            _tableDrawRow(compact: true),
+                            const SizedBox(height: 5),
+                            status,
+                            if (specialActions != null) specialActions,
+                            const SizedBox(height: 5),
+                            _tableMelds(),
                           ]),
-                  ])))),
-          Container(
-              decoration: const BoxDecoration(
-                  color: Color(0xFF17181D),
-                  border: Border(top: BorderSide(color: Color(0x33FFFFFF)))),
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 10),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 7,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          _handActions(compact: true),
+                          const SizedBox(height: 4),
+                          hand,
+                        ],
+                      ),
+                    ),
+                  ]),
+            );
+          }
+          return CardTableViewport(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 7),
               child: Column(children: [
-                Row(children: [
-                  const Text('أوراقك',
-                      style: TextStyle(
-                          color: Colors.white70,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12)),
-                  const Spacer(),
-                  IconButton(
-                      onPressed: () => _sortHand(bySuit: true),
-                      tooltip: 'ترتيب حسب النوع',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.filter_alt_rounded,
-                          color: Color(0xFFFFD166), size: 20)),
-                  IconButton(
-                      onPressed: () => _sortHand(bySuit: false),
-                      tooltip: 'ترتيب حسب الرقم',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.sort_rounded,
-                          color: Colors.white70, size: 20)),
-                ]),
-                Hand51HandView(
-                  cardCount: me.length,
-                  selectedIndices: {
-                    for (var i = 0; i < me.length; i++)
-                      if (selected.contains(me[i].id)) i
-                  },
-                  enabled: myTurn && drew && !finished,
-                  semanticLabelFor: _handCardLabel,
-                  onSelected: _selectHandCard,
-                  cardBuilder: (context, index) =>
-                      card(me[index], picked: selected.contains(me[index].id)),
-                ),
+                status,
                 const SizedBox(height: 7),
-                Row(children: [
-                  Expanded(
-                      child: FilledButton.icon(
-                          onPressed:
-                              myTurn && drew && picks.length >= 3 ? meld : null,
-                          icon: const Icon(Icons.call_merge),
-                          style: FilledButton.styleFrom(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 8),
-                              disabledForegroundColor: Colors.white60,
-                              disabledBackgroundColor: Colors.white10),
-                          label: Text(myOpened ? 'نزول مجموعة' : 'أضف للفتح',
-                              maxLines: 2, textAlign: TextAlign.center))),
-                  const SizedBox(width: 8),
-                  Expanded(
-                      child: FilledButton.tonalIcon(
-                          onPressed: myTurn &&
-                                  drew &&
-                                  picks.length == 1 &&
-                                  pendingOpening.isEmpty &&
-                                  !finished
-                              ? throwSelected
-                              : null,
-                          style: FilledButton.styleFrom(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 8),
-                              disabledForegroundColor: Colors.white60,
-                              disabledBackgroundColor: Colors.white10),
-                          icon: const Icon(Icons.delete_sweep),
-                          label: Text(
-                              picks.length == 1
-                                  ? 'ارمِ ${picks.first.label}${picks.first.joker ? ' ★' : ' ${picks.first.suit}'}'
-                                  : 'اختر ورقة للرمي',
-                              maxLines: 2,
-                              textAlign: TextAlign.center)))
-                ]),
-                if (!myOpened && pendingOpening.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 7),
-                    child: Row(children: [
-                      Expanded(
-                          child: FilledButton.icon(
-                        onPressed:
-                            pendingOpeningPoints >= 51 ? confirmOpening : null,
-                        icon: const Icon(Icons.verified_rounded),
-                        label: Text('تأكيد الفتح $pendingOpeningPoints / 51'),
-                      )),
-                      const SizedBox(width: 7),
-                      IconButton(
-                          onPressed: cancelOpening,
-                          tooltip: 'إلغاء مجموعات الفتح',
-                          icon: const Icon(Icons.undo_rounded,
-                              color: Colors.white70)),
-                    ]),
+                Expanded(child: table),
+                _handHeader(),
+                hand,
+                const SizedBox(height: 5),
+                _handActions(),
+                if (specialActions != null) specialActions,
+              ]),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _matchStatus() => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(0xFF182732),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: const Color(0xFF365767)),
+        ),
+        child: Column(children: [
+          Row(children: [
+            stat('الجولة', '$round/3'),
+            stat('نقاطك', '$myPenalty'),
+            stat('الخصم', '$botPenalty'),
+          ]),
+          const SizedBox(height: 5),
+          Semantics(
+            liveRegion: true,
+            child: Text(message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 13,
+                    color: Color(0xFFFCE0A4),
+                    fontWeight: FontWeight.w800)),
+          ),
+        ]),
+      );
+
+  Widget _table({required bool compact}) => _Felt(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(8),
+          child: Column(children: [
+            _tableDrawRow(compact: compact),
+            const SizedBox(height: 8),
+            _tableMelds(),
+          ]),
+        ),
+      );
+
+  Widget _tableDrawRow({required bool compact}) {
+    final top = discard.isEmpty ? null : discard.last;
+    final canDraw = myTurn && !drew && !finished;
+    final canThrow = myTurn &&
+        drew &&
+        !finished &&
+        picks.length == 1 &&
+        pendingOpening.isEmpty;
+    return Row(children: [
+      Expanded(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.smart_toy_rounded,
+              color: Color(0xFF9EDDD0), size: 20),
+          const SizedBox(height: 2),
+          Text('الروبوت\n${bot.length} ورقة',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 11)),
+          if (!compact) ...[
+            const SizedBox(height: 4),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              for (var i = 0; i < min(bot.length, 3); i++)
+                Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 1),
+                    child: backCard(small: true)),
+            ]),
+          ],
+        ]),
+      ),
+      const SizedBox(width: 5),
+      _pileButton(
+        label: 'اسحب من الرزمة',
+        onTap: canDraw && deck.isNotEmpty ? drawDeck : null,
+        child: deckSlot('الرزمة\n${deck.length}', compact: compact),
+      ),
+      const SizedBox(width: 5),
+      _pileButton(
+        label: drew
+            ? 'ارمِ في الكومة'
+            : top == null
+                ? 'كومة الرمي فارغة'
+                : 'خذ آخر ورقة مرمية: ${top.joker ? 'جوكر' : '${top.label}، ${CardSuitGlyph.suitName(top.suit)}'}',
+        onTap: canThrow
+            ? throwSelected
+            : canDraw && top != null
+                ? drawDiscard
+                : null,
+        child: top == null
+            ? deckSlot('الرمي', compact: compact)
+            : Stack(alignment: Alignment.center, children: [
+                card(top, small: true),
+                if (canThrow)
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(
+                            color: const Color(0xFFFFD166), width: 2),
+                      ),
+                    ),
                   ),
-                if (finished)
-                  Padding(
-                      padding: const EdgeInsets.only(top: 7),
-                      child: SizedBox(
-                          width: double.infinity,
-                          child: FilledButton(
-                              onPressed: next,
-                              child: Text(round >= 3
-                                  ? 'النتيجة النهائية'
-                                  : 'الجولة التالية'))))
-              ]))
-        ]))));
+              ]),
+      ),
+    ]);
+  }
+
+  Widget _pileButton(
+          {required String label,
+          required VoidCallback? onTap,
+          required Widget child}) =>
+      Semantics(
+        label: label,
+        excludeSemantics: true,
+        button: true,
+        enabled: onTap != null,
+        onTap: onTap,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          excludeFromSemantics: true,
+          onTap: onTap,
+          child: child,
+        ),
+      );
+
+  Widget _tableMelds() {
+    if (melds.isEmpty && pendingOpening.isEmpty) {
+      return Text(
+          finished
+              ? 'انتهت الجولة'
+              : !myTurn
+                  ? 'بانتظار الخصم'
+                  : drew
+                      ? 'مجموعة أو تسلسل'
+                      : 'اسحب لتبدأ دورك',
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+              color: Color(0xFFBFE8D9),
+              fontSize: 12,
+              fontWeight: FontWeight.w700));
+    }
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (var i = 0; i < melds.length; i++)
+          InkWell(
+            onTap: () => addToMeld(i),
+            child: _meldTile(melds[i]),
+          ),
+        for (final group in pendingOpening) _meldTile(group, pending: true),
+      ],
+    );
+  }
+
+  Widget _meldTile(List<_C> group, {bool pending = false}) => Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: pending ? const Color(0x33FFD166) : Colors.black12,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+              color: pending ? const Color(0xFFFFD166) : Colors.white24),
+        ),
+        child: meldCards(group),
+      );
+
+  Widget _sortButton({required bool bySuit}) => IconButton(
+        onPressed: () => _sortHand(bySuit: bySuit),
+        tooltip: bySuit ? 'ترتيب حسب النوع' : 'ترتيب حسب الرقم',
+        visualDensity: VisualDensity.compact,
+        icon: Icon(bySuit ? Icons.filter_alt_rounded : Icons.sort_rounded,
+            color: bySuit ? const Color(0xFFFFD166) : Colors.white70, size: 19),
+      );
+
+  Widget _handHeader() => Row(children: [
+        Text('أوراقك · ${me.length}',
+            style: const TextStyle(
+                color: Color(0xFFAAE4D7),
+                fontWeight: FontWeight.w800,
+                fontSize: 12)),
+        const Spacer(),
+        _sortButton(bySuit: true),
+        _sortButton(bySuit: false),
+      ]);
+
+  Widget _handActions({bool compact = false}) {
+    final chosen = picks;
+    final canPlay = myTurn && drew && !finished;
+    final style = FilledButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 7),
+      disabledForegroundColor: Colors.white70,
+      disabledBackgroundColor: Colors.white10,
+      backgroundColor: const Color(0xFFFFD166),
+      foregroundColor: const Color(0xFF171F25),
+    );
+    return Row(children: [
+      Expanded(
+        child: FilledButton(
+          onPressed: canPlay && chosen.length >= 3 ? meld : null,
+          style: style,
+          child: Text(myOpened ? 'نزول مجموعة' : 'أضف للفتح',
+              textAlign: TextAlign.center, maxLines: 2),
+        ),
+      ),
+      const SizedBox(width: 5),
+      Expanded(
+        child: FilledButton.tonal(
+          onPressed: canPlay && chosen.length == 1 && pendingOpening.isEmpty
+              ? throwSelected
+              : null,
+          style: style,
+          child: Text(
+              chosen.length == 1 ? 'ارمِ ${chosen.first.label}' : 'اختر للرمي',
+              textAlign: TextAlign.center,
+              maxLines: 2),
+        ),
+      ),
+      if (compact) ...[
+        _sortButton(bySuit: true),
+        _sortButton(bySuit: false),
+      ],
+    ]);
+  }
+
+  Widget? _specialActions() {
+    if (finished) {
+      return SizedBox(
+        width: double.infinity,
+        child: FilledButton(
+            onPressed: next,
+            child: Text(round >= 3 ? 'النتيجة النهائية' : 'الجولة التالية')),
+      );
+    }
+    if (myOpened || pendingOpening.isEmpty) return null;
+    return Row(children: [
+      Expanded(
+          child: FilledButton(
+        onPressed: pendingOpeningPoints >= 51 ? confirmOpening : null,
+        child: Text('تأكيد الفتح $pendingOpeningPoints / 51',
+            textAlign: TextAlign.center),
+      )),
+      IconButton(
+        onPressed: cancelOpening,
+        tooltip: 'إلغاء مجموعات الفتح',
+        icon: const Icon(Icons.undo_rounded, color: Colors.white70),
+      ),
+    ]);
   }
 
   Widget meldCards(List<_C> cards) => SingleChildScrollView(
@@ -728,21 +791,24 @@ class _Hand51GameScreenState extends State<Hand51GameScreen> {
                 fontWeight: FontWeight.w900)),
         Text(a, style: const TextStyle(color: Colors.white60, fontSize: 10))
       ]));
-  Widget deckButton(String t, VoidCallback f) =>
-      InkWell(onTap: f, child: deckSlot(t));
-
-  Widget deckSlot(String t) => Container(
-      width: 62,
-      height: 82,
+  Widget deckSlot(String t, {required bool compact}) => Container(
+      width: compact ? 56 : 62,
+      height: compact ? 65 : 82,
       alignment: Alignment.center,
       decoration: BoxDecoration(
           color: const Color(0xFF173D31),
           borderRadius: BorderRadius.circular(13),
           border: Border.all(color: Colors.white24)),
-      child: Text(t,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-              color: Colors.white, fontWeight: FontWeight.w800)));
+      padding: const EdgeInsets.all(4),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(t,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontSize: 12,
+                color: Colors.white,
+                fontWeight: FontWeight.w800)),
+      ));
   Widget backCard({bool small = false}) => Container(
         width: small ? 20 : 46,
         height: small ? 30 : 70,
@@ -789,6 +855,25 @@ class _Hand51GameScreenState extends State<Hand51GameScreen> {
             joker: c.joker,
             compact: small,
             picked: picked),
+      );
+}
+
+class _Felt extends StatelessWidget {
+  const _Felt({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFF3B8278)),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF146650), Color(0xFF0C353E)],
+          ),
+        ),
+        child: child,
       );
 }
 

@@ -162,14 +162,14 @@ class HomeScreen extends StatelessWidget {
       id: 'hand51',
       name: 'Hand 51',
       playersText: 'ضد الروبوت',
-      status:
-          '13 ورقة • فتح 51 • جوكران • 3 جولات على الأقل • الشبكة قيد الاستكمال',
+      status: '13 ورقة • جوكران • 3 جولات على الأقل ضد الروبوت',
       capabilities: const GameCapabilities(robot: true),
       instructions: GameInstructions(
         objective: 'كوّن مجموعات وتسلسلات وتخلّص من أوراقك بأقل عقوبة.',
         controls:
-            'اسحب ورقة، حدّد أوراق المجموعة أو التسلسل، ثم انزلها أو ارمِ ورقة.',
-        keyRule: 'يجب أن تبلغ مجموعات فتحك 51 نقطة قبل التركيب على المجموعات.',
+            'خذ ورقة من الرزمة أو آخر ورقة مرمية. مرّر يدك أفقيًا واضغط لاختيار أوراقك.',
+        keyRule:
+            'اجمع 51 نقطة على الأقل قبل تأكيد الفتح. للرمي، حدّد ورقة واحدة ثم اضغط «ارمِ».',
       ),
       builder: (_, networkCore) => Hand51GameScreen(networkCore: networkCore),
     ),
@@ -186,7 +186,8 @@ class HomeScreen extends StatelessWidget {
       ),
       instructions: GameInstructions(
         objective: 'كن أول من يسجل خمسة أهداف.',
-        controls: 'اسحب مضربك داخل نصف ملعبك لضرب القرص.',
+        controls:
+            'اسحب مضربك لضرب القرص. مع صديق على الجهاز نفسه، لكل لاعب نصف الملعب.',
         keyRule: 'لا يستطيع المضرب تجاوز خط المنتصف.',
       ),
       builder: (_, networkCore) =>
@@ -204,7 +205,9 @@ class HomeScreen extends StatelessWidget {
       ),
       instructions: GameInstructions(
         objective: 'حافظ على الوقود وتجنب العوائق وحقق أعلى نتيجة.',
-        controls: 'اسحب إصبعك يمينًا ويسارًا لتحريك الطائرة.',
+        controls:
+            'اسحب يمينًا ويسارًا للتحرّك. في اللعب الفردي، اسحب للأعلى للتسريع. الإطلاق تلقائي.',
+        keyRule: 'التقط عبوات الوقود. تبدأ صفارة الطوارئ عند ٨٪ أو أقل.',
       ),
       builder: (_, networkCore) =>
           FuelPlaneGameScreen(networkCore: networkCore),

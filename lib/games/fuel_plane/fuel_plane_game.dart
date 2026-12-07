@@ -555,6 +555,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
   }
 
   void _moveLocalPlane(double x) {
+    if (!_foreground || !running || !alive) return;
     _motion.turn(x - planeX);
     setState(() => planeX = x);
     if (isNetworkGame && !isHost) {
@@ -830,10 +831,11 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: const Color(0xff0a202c),
         appBar: AppBar(
-          title: const Text(
-            'طائرة الوقود',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          titleSpacing: 8,
+          title: const FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text('طائرة الوقود', maxLines: 1),
           ),
           actions: [
             Padding(
@@ -900,9 +902,14 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     final fuelRatio = (fuel / _tank).clamp(0.0, 1.0);
     // Round upwards so the display never says 8% before the siren starts.
     final percentage = '${(fuelRatio * 100).ceil()}%';
+    final status = _criticalFuel
+        ? 'وقود حرج'
+        : _lowFuel
+            ? 'وقود منخفض'
+            : 'الوقود';
     return Semantics(
       key: const ValueKey('plane-fuel-chip'),
-      label: _lowFuel ? 'وقود منخفض' : 'الوقود',
+      label: status,
       value: percentage,
       excludeSemantics: true,
       child: SizedBox(
@@ -927,16 +934,18 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          _lowFuel
-                              ? Icons.warning_amber_rounded
-                              : Icons.local_gas_station_rounded,
+                          _criticalFuel
+                              ? Icons.error_outline_rounded
+                              : _lowFuel
+                                  ? Icons.warning_amber_rounded
+                                  : Icons.local_gas_station_rounded,
                           color: color,
                           size: 15,
                         ),
                         const SizedBox(width: 4),
                         if (_lowFuel) ...[
                           Text(
-                            'وقود منخفض',
+                            status,
                             style: TextStyle(
                               color: color,
                               fontSize: 11,
@@ -1011,7 +1020,8 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
                     'السد: ${_campaign.gateHealth} إصابات',
                     style: dataStyle,
                   ),
-                if (_boosting) const Text('تسريع', style: dataStyle),
+                if (running && alive && _boosting)
+                  const Text('تسريع', style: dataStyle),
                 if (!isNetworkGame)
                   Text(
                     'الأفضل: $best',
@@ -1058,10 +1068,14 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'التحكم بالطائرة',
+              Text(
+                !alive
+                    ? 'طائرتك تحطمت'
+                    : isNetworkGame
+                        ? 'حرّك الطائرة يمينًا ويسارًا'
+                        : 'حرّك الطائرة • اسحب للأعلى للتسريع',
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   color: Color(0xffd2e8ef),
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -1076,11 +1090,19 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
                   inactiveTrackColor: const Color(0xff466270),
                   thumbColor: const Color(0xffd8faff),
                 ),
-                child: Slider(
-                  value: planeX.clamp(.08, .92),
-                  min: .08,
-                  max: .92,
-                  onChanged: running ? _moveLocalPlane : null,
+                // World X always grows towards the physical right, independent
+                // of the surrounding language and other HUD controls.
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Semantics(
+                    label: 'اتجاه الطائرة',
+                    child: Slider(
+                      value: planeX.clamp(.08, .92),
+                      min: .08,
+                      max: .92,
+                      onChanged: running && alive ? _moveLocalPlane : null,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -1130,6 +1152,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
                       painter: PlaneScenePainter(
                         scenery: PlaneStageScenery.forStage(level),
                         localX: planeX,
+                        boosting: running && alive && _boosting,
                         gateY: _campaign.gateHealth > 0 ? _gateY : null,
                         gateRatio:
                             _campaign.gateHealth / _campaign.gateCapacity,
@@ -1167,8 +1190,10 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(18),
                           border: Border.all(
-                            color: const Color(0xfffc927f),
-                            width: 2,
+                            color: _criticalFuel
+                                ? const Color(0xffff6573)
+                                : const Color(0xfffc927f),
+                            width: _criticalFuel ? 3 : 2,
                           ),
                         ),
                       ),

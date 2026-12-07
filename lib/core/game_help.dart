@@ -9,7 +9,7 @@ Future<void> showGameHelp(BuildContext context, GameDefinition game) {
     showDragHandle: true,
     isScrollControlled: true,
     builder: (context) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -46,7 +46,7 @@ Future<void> showGameHelp(BuildContext context, GameDefinition game) {
             const SizedBox(height: 18),
             FilledButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('فهمت، ابدأ اللعب'),
+              child: const Text('فهمت، ارجع للغرفة'),
             ),
           ],
         ),

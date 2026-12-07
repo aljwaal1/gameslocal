@@ -36,7 +36,7 @@ void main() {
   testWidgets('leaving Hand 51 cancels a scheduled bot turn', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Hand51GameScreen()));
     final dynamic state = tester.state(find.byType(Hand51GameScreen));
-    await tester.tap(find.textContaining('الرزمة').last);
+    await tester.tap(find.bySemanticsLabel('اسحب من الرزمة'));
     await tester.pump();
     final hand = find.byType(Hand51HandView);
     expect(tester.widget<Hand51HandView>(hand).enabled, isTrue);

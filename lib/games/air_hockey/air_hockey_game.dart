@@ -9,6 +9,13 @@ import '../../core/network/network_message.dart';
 import 'hockey_physics.dart';
 import 'hockey_bot_controller.dart';
 
+const _homeIce = Color(0xFF70E8FF);
+const _awayIce = Color(0xFFFFA4CB);
+const _inkIce = Color(0xFF0B1A2C);
+const _goalLeft = .31;
+const _goalRight = .69;
+const _goalPostDepth = .035;
+
 class AirHockeyGameScreen extends StatefulWidget {
   const AirHockeyGameScreen({super.key, this.networkCore});
   final LocalNetworkCore? networkCore;
@@ -33,6 +40,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       bottomContact = false,
       topContact = false;
   bool goalFlash = false;
+  bool _goalForBottom = true;
   String goalEffect = '';
   Timer? _goalFlashTimer;
   StreamSubscription<NetworkMessage>? networkSub;
@@ -128,12 +136,12 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       reflect(Offset(p.dx < radius ? 1 : -1, 0));
       p = Offset(p.dx.clamp(radius, 1 - radius), p.dy);
     }
-    final inGoal = p.dx > .31 && p.dx < .69;
+    final inGoal = p.dx > _goalLeft && p.dx < _goalRight;
     for (final post in const [
-      Offset(.31, .035),
-      Offset(.69, .035),
-      Offset(.31, .965),
-      Offset(.69, .965)
+      Offset(_goalLeft, _goalPostDepth),
+      Offset(_goalRight, _goalPostDepth),
+      Offset(_goalLeft, 1 - _goalPostDepth),
+      Offset(_goalRight, 1 - _goalPostDepth)
     ]) {
       final hit = _collidePost(post, p, v);
       p = hit.position;
@@ -283,7 +291,10 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
 
   void _showGoalFlash(bool human) {
     _goalFlashTimer?.cancel();
-    goalEffect = human ? 'هدف لك!' : 'هدف للخصم!';
+    _goalForBottom = human;
+    goalEffect = isNetworkGame || botMode
+        ? (human ? 'هدف لك!' : 'هدف للخصم!')
+        : (human ? 'هدف للاعب ١!' : 'هدف للاعب ٢!');
     goalFlash = true;
     _goalFlashTimer = Timer(const Duration(milliseconds: 420), () {
       _goalFlashTimer = null;
@@ -426,53 +437,73 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
     pointerLower.remove(e.pointer);
   }
 
-  Widget _modeSelector() => Row(children: [
-        if (!isNetworkGame)
-          Expanded(
-              child: ChoiceChip(
-                  label: const Text('ضد الروبوت'),
-                  selected: botMode,
-                  onSelected: (_) {
-                    botMode = true;
-                    _reset();
-                  })),
-        if (!isNetworkGame) const SizedBox(width: 8),
-        Expanded(
-            child: ChoiceChip(
-                label: Text(isNetworkGame ? 'عبر الشبكة' : 'مع صديق'),
-                selected: isNetworkGame || !botMode,
-                onSelected: isNetworkGame
-                    ? null
-                    : (_) {
-                        botMode = false;
-                        _reset();
-                      }))
-      ]);
+  String get _bottomName => isNetworkGame || botMode ? 'أنت' : 'اللاعب ١';
+  String get _topName =>
+      isNetworkGame ? 'الخصم' : (botMode ? 'الروبوت' : 'اللاعب ٢');
 
-  List<Widget> _hud(String subtitle) => [
-        Text(subtitle,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w900,
-                fontSize: 16)),
-        const SizedBox(height: 8),
+  Widget _modeSelector() {
+    if (isNetworkGame) {
+      return const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(Icons.link_rounded, size: 18, color: _homeIce),
+        SizedBox(width: 6),
+        Flexible(
+            child: Text('عبر الشبكة', style: TextStyle(color: Colors.white70)))
+      ]);
+    }
+    Widget mode(String name, IconData icon, bool robot) {
+      final selected = robot == botMode;
+      return Expanded(
+        child: ChoiceChip(
+          label: Text(name, textAlign: TextAlign.center, maxLines: 2),
+          avatar: Icon(icon, size: 15, color: selected ? _inkIce : _homeIce),
+          selected: selected,
+          showCheckmark: false,
+          backgroundColor: const Color(0xFF182D42),
+          selectedColor: _homeIce,
+          side: const BorderSide(color: Color(0xFF33506A)),
+          labelPadding: const EdgeInsetsDirectional.only(start: 3, end: 2),
+          labelStyle: TextStyle(
+              color: selected ? _inkIce : Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w700),
+          onSelected: (activate) {
+            if (!activate || botMode == robot) return;
+            botMode = robot;
+            _reset();
+          },
+        ),
+      );
+    }
+
+    return Row(children: [
+      mode('ضد الروبوت', Icons.smart_toy_outlined, true),
+      const SizedBox(width: 6),
+      mode('مع صديق', Icons.people_alt_outlined, false),
+    ]);
+  }
+
+  List<Widget> _hud(String subtitle, {required bool wide}) => [
         _modeSelector(),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         Row(children: [
           Expanded(
               child: _Score(
-                  name: 'اللاعب 1',
-                  score: bottomScore,
-                  color: const Color(0xFF22D3EE))),
-          const SizedBox(width: 14),
+                  name: _bottomName, score: bottomScore, color: _homeIce)),
+          const SizedBox(width: 8),
           Expanded(
-              child: _Score(
-                  name: botMode ? 'الروبوت' : 'اللاعب 2',
-                  score: topScore,
-                  color: const Color(0xFFF472B6))),
+              child: _Score(name: _topName, score: topScore, color: _awayIce)),
         ]),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
+        Semantics(
+          liveRegion: !playing,
+          child: Text(subtitle,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: playing ? const Color(0xFFBDD0E0) : _homeIce,
+                  fontWeight: playing ? FontWeight.w600 : FontWeight.w900,
+                  fontSize: 13)),
+        ),
+        SizedBox(height: wide ? 4 : 8),
       ];
 
   Widget _replay() => Padding(
@@ -506,36 +537,51 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
                                 _HockeyPainter(puck, bottom, top, velocity)));
                   })),
                   Positioned.fill(
-                      child: IgnorePointer(
-                          child: AnimatedOpacity(
-                              opacity: goalFlash ? 1 : 0,
-                              duration: const Duration(milliseconds: 120),
-                              child: Container(
-                                  decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(30),
-                                      color: Colors.white.withAlpha(32)),
-                                  alignment: Alignment.center,
-                                  child: Text(goalEffect,
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 34,
-                                          fontWeight: FontWeight.w900,
-                                          shadows: [
-                                            Shadow(
-                                                color: Colors.black54,
-                                                blurRadius: 12)
-                                          ])))))),
+                    child: IgnorePointer(
+                      child: AnimatedOpacity(
+                        opacity: goalFlash ? 1 : 0,
+                        duration: const Duration(milliseconds: 120),
+                        child: Center(
+                          child: (goalEffect.isEmpty || !goalFlash)
+                              ? const SizedBox.shrink()
+                              : Semantics(
+                                  liveRegion: true,
+                                  child: Container(
+                                    margin: const EdgeInsets.all(8),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 9),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                          color: _goalForBottom
+                                              ? _homeIce
+                                              : _awayIce),
+                                      color: const Color(0xF00B1A2C),
+                                    ),
+                                    child: Text(goalEffect,
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                            color: _goalForBottom
+                                                ? _homeIce
+                                                : _awayIce,
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w900)),
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ])));
       });
 
   @override
   Widget build(BuildContext context) {
     final subtitle = playing
-        ? 'حرّك المضرب واضرب القرص • الفوز بـ5 أهداف'
-        : (bottomScore > topScore
-            ? 'فاز اللاعب 1 🎉'
-            : 'فاز ${botMode ? 'الروبوت' : 'اللاعب 2'} 🎉');
+        ? 'حرّك المضرب · أول من يسجّل ٥ أهداف يفوز'
+        : (bottomScore > topScore && (botMode || isNetworkGame)
+            ? 'فزت بالمباراة!'
+            : 'فاز ${bottomScore > topScore ? _bottomName : _topName} بالمباراة');
     return Scaffold(
         backgroundColor: const Color(0xFF061321),
         appBar: AppBar(
@@ -544,7 +590,9 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
             foregroundColor: Colors.white,
             actions: [
               IconButton(
-                  onPressed: _reset, icon: const Icon(Icons.refresh_rounded))
+                  onPressed: _reset,
+                  tooltip: 'إعادة المباراة',
+                  icon: const Icon(Icons.refresh_rounded))
             ]),
         body: SafeArea(
             child: Padding(
@@ -560,7 +608,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
                               width: min(260, c.maxWidth * .42),
                               child: SingleChildScrollView(
                                   child: Column(children: [
-                                ..._hud(subtitle),
+                                ..._hud(subtitle, wide: true),
                                 if (!playing) _replay(),
                               ]))),
                           const SizedBox(width: 16),
@@ -568,7 +616,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
                         ]);
                   }
                   return Column(children: [
-                    ..._hud(subtitle),
+                    ..._hud(subtitle, wide: false),
                     Expanded(child: _field()),
                     if (!playing) _replay(),
                   ]);
@@ -588,15 +636,32 @@ class _Score extends StatelessWidget {
   final int score;
   final Color color;
   @override
-  Widget build(BuildContext context) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-      decoration: BoxDecoration(
-          color: color.withAlpha(25),
-          border: Border.all(color: color),
-          borderRadius: BorderRadius.circular(16)),
-      child: Text(name + '  ' + score.toString(),
-          style: TextStyle(
-              color: color, fontWeight: FontWeight.w900, fontSize: 16)));
+  Widget build(BuildContext context) => Semantics(
+        label: '$name: $score أهداف',
+        excludeSemantics: true,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+          decoration: BoxDecoration(
+            color: color.withAlpha(22),
+            border: Border.all(color: color.withAlpha(150)),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(children: [
+            Icon(Icons.circle, color: color, size: 9),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text(name,
+                  maxLines: 2,
+                  style: TextStyle(
+                      color: color, fontWeight: FontWeight.w700, fontSize: 13)),
+            ),
+            const SizedBox(width: 3),
+            Text('$score',
+                style: TextStyle(
+                    color: color, fontWeight: FontWeight.w900, fontSize: 22)),
+          ]),
+        ),
+      );
 }
 
 class _HockeyPainter extends CustomPainter {
@@ -605,88 +670,165 @@ class _HockeyPainter extends CustomPainter {
   Offset p(Offset x, Size s) => Offset(x.dx * s.width, x.dy * s.height);
   @override
   void paint(Canvas c, Size s) {
+    if (s.isEmpty) return;
     final rect = Offset.zero & s;
+    final w = s.width;
+    final h = s.height;
+    final mid = rect.center;
+    final rim = min(5.0, w * .025);
+    final round = RRect.fromRectAndRadius(rect, Radius.circular(w * .065));
+    c.save();
+    c.clipRRect(round);
+    c.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: [0, .18, .50, .82, 1],
+          colors: [
+            Color(0xFF301D32),
+            Color(0xFF17263C),
+            Color(0xFF213D55),
+            Color(0xFF162D48),
+            Color(0xFF0F3552),
+          ],
+        ).createShader(rect),
+    );
     c.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(30)),
-        Paint()
-          ..shader = const LinearGradient(colors: [
-            Color(0xFF071B33),
-            Color(0xFF0B3556),
-            Color(0xFF071B33)
-          ], begin: Alignment.topCenter, end: Alignment.bottomCenter)
-              .createShader(rect));
-    final line = Paint()
-      ..color = const Color(0x8838BDF8)
+      round.deflate(rim / 2),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = rim
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFA65D87), Color(0xFF577994), Color(0xFF3989AD)],
+        ).createShader(rect),
+    );
+
+    final traces = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
-    c.drawLine(Offset(0, s.height / 2), Offset(s.width, s.height / 2), line);
-    c.drawCircle(Offset(s.width / 2, s.height / 2), s.width * .14, line);
-    _goal(c, s, true, const Color(0xFFF472B6));
-    _goal(c, s, false, const Color(0xFF22D3EE));
-    final puckPx = p(puck, s);
-    final trail = Offset(velocity.dx * s.width, velocity.dy * s.height);
-    for (int i = 5; i >= 1; i--) {
-      final t = i / 6;
-      final center = puckPx - trail * (.018 * i);
-      c.drawCircle(center, s.width * .035 * (1 - t * .35),
-          Paint()..color = Colors.white.withAlpha((34 * (1 - t)).round() + 8));
+      ..strokeWidth = 1;
+    final boundary = w * .042;
+    for (final (color, edge, inward) in [
+      (_awayIce, 0.0, 1.0),
+      (_homeIce, h, -1.0),
+    ]) {
+      traces.color = color.withAlpha(48);
+      final goalY = edge + inward * h * .115;
+      c.drawLine(Offset(boundary, goalY), Offset(w - boundary, goalY), traces);
+      final crease = Rect.fromCenter(
+          center: Offset(mid.dx, edge + inward * h * _goalPostDepth),
+          width: w * .57,
+          height: min(h * .25, w * .46));
+      c.drawArc(crease, inward > 0 ? 0 : pi, pi, false, traces);
     }
-    _disc(c, p(top, s), s.width * .065, const Color(0xFFF472B6));
-    _disc(c, p(bottom, s), s.width * .065, const Color(0xFF22D3EE));
-    _disc(c, puckPx, s.width * .035, Colors.white);
-    final sheen = Paint()
-      ..shader = const LinearGradient(
-              colors: [Color(0x00FFFFFF), Color(0x18FFFFFF), Color(0x00FFFFFF)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight)
-          .createShader(rect);
-    c.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(30)), sheen);
+
+    final line = Paint()
+      ..color = const Color(0xFF7FADC4)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = max(1.0, w * .006);
+    c.drawLine(Offset(rim, mid.dy), Offset(w - rim, mid.dy), line);
+    c.drawCircle(mid, w * .15, line);
+    c.drawCircle(mid, w * .011, Paint()..color = const Color(0xFFB6D5E1));
+    _goal(c, s, true, _awayIce);
+    _goal(c, s, false, _homeIce);
+
+    final puckPx = p(puck, s);
+    final trail = p(velocity, s);
+    final trailDistance = min(trail.distance * .085, w * .32);
+    if (trailDistance > 3) {
+      final end = puckPx - trail / trail.distance * trailDistance;
+      for (int i = 5; i >= 1; i--) {
+        final t = i / 6;
+        c.drawCircle(
+          Offset.lerp(puckPx, end, t)!,
+          w * .035 * (1 - t * .57),
+          Paint()..color = _homeIce.withAlpha((70 * (1 - t)).round()),
+        );
+      }
+    }
+
+    _disc(c, p(top, s), w * .065, _awayIce, paddle: true);
+    _disc(c, p(bottom, s), w * .065, _homeIce, paddle: true);
+    _disc(c, puckPx, w * .035, const Color(0xFFF7F9ED), paddle: false);
+    c.restore();
   }
 
   void _goal(Canvas c, Size s, bool topGoal, Color color) {
-    final y = topGoal ? 0.0 : s.height,
-        inward = topGoal ? 1.0 : -1.0,
-        width = s.width * .38,
-        left = (s.width - width) / 2;
-    final frame = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 6
-      ..strokeCap = StrokeCap.round;
-    c.drawLine(Offset(left, y), Offset(left, y + inward * 24), frame);
-    c.drawLine(
-        Offset(left + width, y), Offset(left + width, y + inward * 24), frame);
-    c.drawLine(Offset(left, y + inward * 24),
-        Offset(left + width, y + inward * 24), frame);
+    final edge = topGoal ? 0.0 : s.height;
+    final post =
+        topGoal ? s.height * _goalPostDepth : s.height * (1 - _goalPostDepth);
+    final far = post + (post - edge) * .45;
+    final left = s.width * _goalLeft;
+    final right = s.width * _goalRight;
+    final mouth = Rect.fromPoints(Offset(left, edge), Offset(right, far));
+    c.drawRect(mouth, Paint()..color = color.withAlpha(35));
     final net = Paint()
-      ..color = color.withAlpha(95)
-      ..strokeWidth = 1.2;
-    for (var i = 1; i < 6; i++) {
-      final x = left + width * i / 6;
-      c.drawLine(Offset(x, y), Offset(x, y + inward * 24), net);
+      ..color = color.withAlpha(108)
+      ..strokeWidth = 1;
+    for (int i = 1; i < 10; i++) {
+      final x = left + (right - left) * i / 10;
+      c.drawLine(Offset(x, edge), Offset(x, far), net);
     }
-    for (var i = 1; i < 3; i++) {
-      final ny = y + inward * 24 * i / 3;
-      c.drawLine(Offset(left, ny), Offset(left + width, ny), net);
+    for (int i = 1; i < 4; i++) {
+      final y = edge + (far - edge) * i / 4;
+      c.drawLine(Offset(left, y), Offset(right, y), net);
+    }
+    final rail = Paint()
+      ..color = color
+      ..strokeWidth = max(2.0, s.width * .012)
+      ..strokeCap = StrokeCap.round;
+    c.drawLine(Offset(left, edge), Offset(left, far), rail);
+    c.drawLine(Offset(right, edge), Offset(right, far), rail);
+    c.drawLine(Offset(left, far), Offset(right, far), rail);
+    for (final x in [left, right]) {
+      c.drawCircle(Offset(x, post), rail.strokeWidth * .95,
+          Paint()..color = const Color(0xFFD7EAF6));
     }
   }
 
-  void _disc(Canvas c, Offset center, double r, Color color) {
+  void _disc(Canvas c, Offset center, double r, Color color,
+      {required bool paddle}) {
+    final edge = Rect.fromCircle(center: center, radius: r);
+    c.drawCircle(center.translate(0, r * .19), r,
+        Paint()..color = const Color(0x99040810));
     c.drawCircle(
         center,
         r,
         Paint()
-          ..color = const Color(0x55000000)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
+          ..shader = LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                const Color(0xFFF5F7FC),
+                color,
+                Color.lerp(color, _inkIce, .52)!,
+              ]).createShader(edge));
     c.drawCircle(
-        center,
-        r,
+        center, r * .79, Paint()..color = Color.lerp(color, _inkIce, .65)!);
+    c.drawCircle(
+        center.translate(0, -r * .12),
+        r * (paddle ? .55 : .64),
         Paint()
-          ..shader = RadialGradient(colors: [Colors.white, color])
-              .createShader(Rect.fromCircle(center: center, radius: r)));
+          ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                color,
+                Color.lerp(color, _inkIce, .27)!,
+              ]).createShader(edge));
+    if (paddle) {
+      c.drawCircle(center.translate(0, -r * .14), r * .25,
+          Paint()..color = const Color(0xAFFFFFFF));
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _HockeyPainter old) => true;
+  bool shouldRepaint(covariant _HockeyPainter old) =>
+      puck != old.puck ||
+      bottom != old.bottom ||
+      top != old.top ||
+      velocity != old.velocity;
 }
