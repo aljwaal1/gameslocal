@@ -25,6 +25,15 @@ void main() {
       expect(hand51.capabilities.hasNetworkMode, isFalse);
     });
 
+    test('the first game describes its actual offline and network entries', () {
+      final first = HomeScreen().games.first;
+      expect(first.id, 'football_penalties');
+      expect(first.capabilities.robot, isTrue);
+      expect(first.capabilities.sameDevice, isFalse);
+      expect(first.capabilities.lan, isTrue);
+      expect(first.capabilities.internet, isTrue);
+    });
+
     test('hand 51 only advertises modes it really implements', () {
       const capabilities = GameCapabilities(
         robot: true,

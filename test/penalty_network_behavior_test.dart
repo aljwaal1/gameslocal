@@ -1,3 +1,4 @@
+import 'package:gameslocal/games/football/penalty_scene_3d.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -123,6 +124,33 @@ void main() {
         .moveTo(area.topLeft + Offset(area.width * .3, area.height * .25));
     await gesture.up();
     await tester.pump();
+  }
+
+  for (final kind in NetworkConnectionKind.values) {
+    testWidgets('$kind normal ball-to-goal swipe stays below overpowered',
+        (tester) async {
+      final core = _Core(LocalNetworkMode.host, kind);
+      addTearDown(core.dispose);
+      final size = await mount(tester, core);
+      final origin = tester.getTopLeft(field());
+      final camera = PenaltyCamera3D(size);
+      final gesture = await tester
+          .startGesture(origin + camera.project(PenaltyCamera3D.ballSpot));
+      await gesture.moveBy(const Offset(0, -25));
+      await gesture.moveTo(origin +
+          Offset(
+            camera.goal.left + camera.goal.width * .27,
+            camera.goal.top + camera.goal.height * .26,
+          ));
+      await gesture.up();
+      await tester.pump();
+      expect(core.sent, hasLength(1));
+      expect(core.sent.single['power'], inExclusiveRange(.68, .92));
+      // The wire carries aim after the existing randomized shot spread.
+      expect(core.sent.single['tx'], closeTo(.27, .02));
+      expect(core.sent.single['ty'], closeTo(.26, .02));
+      await tester.pumpWidget(const SizedBox());
+    });
   }
 
   for (final kind in NetworkConnectionKind.values) {

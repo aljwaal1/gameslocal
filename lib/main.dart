@@ -51,18 +51,17 @@ class HomeScreen extends StatelessWidget {
     GameDefinition(
       id: 'football_penalties',
       name: 'ركلات الترجيح',
-      playersText: 'روبوت أو لاعبان محليًا/عبر الإنترنت',
-      status: 'Penalty Arena Pro بمنظور وحركة دقيقة',
+      playersText: 'ضد الروبوت أو صديق على جهاز آخر',
+      status: 'تسديد وتصديات بمنظور ثلاثي الأبعاد',
       capabilities: const GameCapabilities(
         robot: true,
-        sameDevice: true,
         lan: true,
         internet: true,
       ),
       instructions: GameInstructions(
         objective: 'سجّل ركلات أكثر من منافسك وتصدَّ لتسديداته.',
         controls:
-            'اسحب من الكرة نحو الهدف للتسديد، واضغط جهة المرمى عندما تصبح الحارس.',
+            'اسحب من الكرة نحو زاوية المرمى. ضد الروبوت، اضغط جهة القفز عندما تصبح الحارس.',
         keyRule: 'القوة تتغير بطول السحب، وتنتقل الأدوار بين التسديد والتصدي.',
       ),
       builder: (_, networkCore) =>

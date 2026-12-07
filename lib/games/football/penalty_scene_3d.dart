@@ -64,6 +64,15 @@ class PenaltyCamera3D {
         target * t +
         PitchPoint(arc * curve * 1.25, arc * (.34 + power * .85), 0);
   }
+
+  /// Intended path before aim spread or the result changes where it ends.
+  PitchPoint aimPath(double t, Offset aim, double power, double curve) =>
+      _penaltyFlight(
+        t.clamp(0.0, 1.0).toDouble(),
+        ball(1, aim, power, curve),
+        power.clamp(0.0, 1.0).toDouble(),
+        curve.clamp(-1.0, 1.0).toDouble(),
+      );
 }
 
 enum PenaltyBallOutcome { goal, save, post, miss }
@@ -222,18 +231,7 @@ class PenaltyScene3D {
       return _mix(strike, rebound, decay) +
           PitchPoint(0, 4 * hop * follow * (1 - follow), 0);
     }
-    final start = PenaltyCamera3D.ballSpot;
-    final line = _mix(start, strike, t);
-    final bow = 4 * t * (1 - t);
-    // Aim determines launch angle. Power makes a low drive flatter; it
-    // cannot turn a low target into an inflated arc near the crossbar.
-    final lift = (.08 + .42 * (1 - pace)) *
-        (.63 + .37 * (strike.y / bar).clamp(0.0, 1.0));
-    // Side spin shows more in the second half of flight, but starts and
-    // ends on the same boot/contact landmarks for all renderers.
-    final ball =
-        line + PitchPoint(bendInput * bow * (.36 + .88 * t), lift * bow, 0);
-    return PitchPoint(ball.x, math.max(ballRadius, ball.y), ball.z);
+    return _penaltyFlight(t, strike, pace, bendInput);
   }
 
   PenaltyMotionLandmarks landmarks(PenaltyMotionFrame frame, Offset keeperAim) {
@@ -1187,6 +1185,18 @@ class _BodyPose {
   PitchPoint transform(PitchPoint v) =>
       root + vector(PitchPoint(v.x, v.y - pivot, v.z));
   PitchPoint joint(_Joint j) => worldJoints[j] ?? transform(joints(j));
+}
+
+PitchPoint _penaltyFlight(
+    double t, PitchPoint strike, double pace, double curve) {
+  const radius = .11;
+  const bar = PenaltyCamera3D.goalHeight;
+  final line = _mix(PenaltyCamera3D.ballSpot, strike, t);
+  final bow = 4 * t * (1 - t);
+  final lift =
+      (.08 + .42 * (1 - pace)) * (.63 + .37 * (strike.y / bar).clamp(0.0, 1.0));
+  final ball = line + PitchPoint(curve * bow * (.36 + .88 * t), lift * bow, 0);
+  return PitchPoint(ball.x, math.max(radius, ball.y), ball.z);
 }
 
 PitchPoint _mix(PitchPoint a, PitchPoint b, double t) => a * (1 - t) + b * t;

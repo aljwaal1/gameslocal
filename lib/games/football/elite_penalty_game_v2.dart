@@ -9,9 +9,9 @@ import '../../core/audio_feedback.dart';
 import '../../core/network/local_network_core.dart';
 import '../../core/network/network_message.dart';
 import 'penalty_scene_3d.dart';
-import 'penalty_scene_geometry.dart';
 import 'penalty_motion_timeline.dart';
 import 'penalty_rules.dart';
+import 'penalty_match_presentation.dart';
 
 class ChampionsPenaltyGameScreen extends StatelessWidget {
   const ChampionsPenaltyGameScreen({super.key, this.networkCore});
@@ -35,7 +35,7 @@ class ProPenaltyShootoutGameScreen extends StatelessWidget {
   Widget build(BuildContext context) => _ElitePenaltyGame(
         networkCore: networkCore,
         title: 'ركلات الترجيح',
-        subtitle: 'Penalty Arena Elite',
+        subtitle: 'التسديد والتصدي',
         actionName: 'eliteProPenaltyV2',
         humanKeeperVsRobot: false,
       );
@@ -179,8 +179,6 @@ class _ElitePenaltyGameState extends State<_ElitePenaltyGame>
     });
   }
 
-  Rect _goalRect(Size size) => PenaltySceneGeometry.goalFor(size);
-
   void _beginDrag(DragStartDetails details, Size size) {
     if (_lifecyclePaused ||
         _phase != _Phase.ready ||
@@ -208,18 +206,12 @@ class _ElitePenaltyGameState extends State<_ElitePenaltyGame>
       return;
     }
     final p = details.localPosition;
-    final goal = _goalRect(size);
-    final raw = p - _dragStart!;
-    final distance = raw.distance;
+    final swipe = PenaltySwipe.resolve(_dragStart!, p, size);
     setState(() {
       _dragNow = p;
-      _aim = Offset(
-        ((p.dx - goal.left) / goal.width).clamp(.015, .985).toDouble(),
-        ((p.dy - goal.top) / goal.height).clamp(.025, .975).toDouble(),
-      );
-      _power =
-          (.38 + distance / (size.height * .43)).clamp(.42, 1.0).toDouble();
-      _curve = (raw.dx / (size.width * .55)).clamp(-1.0, 1.0).toDouble();
+      _aim = swipe.aim;
+      _power = swipe.power;
+      _curve = swipe.curve;
     });
   }
 
@@ -839,7 +831,6 @@ class _ElitePenaltyGameState extends State<_ElitePenaltyGame>
                             phase: _phase,
                             outcome: _outcome,
                             dragPoint: _dragNow,
-                            goalRect: _goalRect(size),
                           ),
                           size: size,
                         ),
@@ -925,20 +916,9 @@ class _ScoreBar extends StatelessWidget {
             style: const TextStyle(
                 color: Colors.white70, fontWeight: FontWeight.w700)),
         const SizedBox(height: 3),
-        Wrap(
-          spacing: 1,
-          children: results
-              .map((result) => Icon(
-                    result == _Outcome.goal
-                        ? Icons.check_circle_rounded
-                        : Icons.cancel_rounded,
-                    size: 14,
-                    color: result == _Outcome.goal
-                        ? Colors.greenAccent
-                        : Colors.redAccent,
-                  ))
-              .toList(growable: false),
-        ),
+        PenaltyKickHistory(results
+            .map((r) => PenaltyBallOutcome.values.byName(r.name))
+            .toList()),
       ],
     );
   }
@@ -956,7 +936,6 @@ class _ElitePenaltyPainter extends CustomPainter {
     required this.phase,
     required this.outcome,
     required this.dragPoint,
-    required this.goalRect,
   });
 
   final ui.Image? stadium;
@@ -969,7 +948,6 @@ class _ElitePenaltyPainter extends CustomPainter {
   final _Phase phase;
   final _Outcome outcome;
   final Offset? dragPoint;
-  final Rect goalRect;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -977,10 +955,6 @@ class _ElitePenaltyPainter extends CustomPainter {
     final whole = Offset.zero & size;
     canvas.save();
     canvas.clipRRect(RRect.fromRectAndRadius(whole, const Radius.circular(20)));
-    final target = Offset(
-      goalRect.left + aim.dx * goalRect.width,
-      goalRect.top + aim.dy * goalRect.height,
-    );
     final frame = const PenaltyMotionTimeline().frame(progress);
     final camera = PenaltyCamera3D(size);
     scene.paint(canvas, size, frame,
@@ -990,62 +964,26 @@ class _ElitePenaltyPainter extends CustomPainter {
         curve: curve,
         outcome: PenaltyBallOutcome.values.byName(outcome.name),
         stadium: stadium);
-    final ballStart = camera.project(PenaltyCamera3D.ballSpot);
     if (phase == _Phase.ready || phase == _Phase.shooting) {
-      canvas.drawCircle(
-          ballStart,
-          11,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5
-            ..color = const Color(0xA077DBFA));
-    }
-
-    if (phase == _Phase.shooting && dragPoint != null) {
-      paint.style = PaintingStyle.stroke;
-      paint.strokeWidth = 2.4;
-      paint.color = const Color(0xFFFFD166);
-      final trail = Path()..moveTo(ballStart.dx, ballStart.dy);
-      for (var i = 1; i <= 16; i++) {
-        final point = camera.project(camera.ball(i / 16, aim, power, curve));
-        trail.lineTo(point.dx, point.dy);
-      }
-      canvas.drawPath(trail, paint);
-      canvas.drawCircle(target, 17, paint);
-      _powerMeter(canvas, size, paint);
+      PenaltyAimGuide(camera).paint(canvas,
+          aim: aim, power: power, curve: curve, preview: dragPoint != null);
     }
 
     if ((phase == _Phase.flying || phase == _Phase.result) &&
         progress >= PenaltyMotionTimeline.ballArrival) {
-      _impact(canvas, target, paint);
+      final hit = scene.shotBall(
+          camera,
+          const PenaltyMotionTimeline()
+              .frame(PenaltyMotionTimeline.ballArrival),
+          aim: aim,
+          keeperAim: keeper,
+          power: power,
+          curve: curve,
+          outcome: PenaltyBallOutcome.values.byName(outcome.name));
+      _impact(canvas, camera.project(hit), paint);
     }
-    canvas.restore();
-  }
 
-  void _powerMeter(Canvas canvas, Size size, Paint paint) {
-    final width = size.width * .55;
-    final rect = Rect.fromCenter(
-      center: Offset(size.width * .5, size.height * .93),
-      width: width,
-      height: 13,
-    );
-    paint.style = PaintingStyle.fill;
-    paint.color = Colors.black54;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, const Radius.circular(8)),
-      paint,
-    );
-    final fill = Rect.fromLTWH(
-      rect.left,
-      rect.top,
-      rect.width * power,
-      rect.height,
-    );
-    paint.color = power > .92 ? Colors.redAccent : const Color(0xFFFFD166);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(fill, const Radius.circular(8)),
-      paint,
-    );
+    canvas.restore();
   }
 
   void _impact(Canvas canvas, Offset target, Paint paint) {

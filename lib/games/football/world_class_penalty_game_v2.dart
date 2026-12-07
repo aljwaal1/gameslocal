@@ -10,6 +10,7 @@ import '../../core/audio_feedback.dart';
 import '../../core/network/local_network_core.dart';
 import 'elite_penalty_game_v2.dart' as legacy;
 import 'penalty_rules.dart';
+import 'penalty_match_presentation.dart';
 import 'penalty_motion_timeline.dart';
 import 'penalty_scene_3d.dart';
 import 'penalty_scene_geometry.dart';
@@ -42,7 +43,7 @@ class ProPenaltyShootoutGameScreen extends StatelessWidget {
     }
     return const _PenaltyShell(
       title: 'ركلات الترجيح',
-      subtitle: 'WORLD PENALTY ARENA',
+      subtitle: 'التسديد والتصدي',
       championsMode: false,
     );
   }
@@ -103,17 +104,8 @@ class _PenaltyShellState extends State<_PenaltyShell> {
     );
   }
 
-  ({Offset aim, double power, double curve}) _swipeShot(Size size) {
-    final delta = _dragNow! - _dragStart!;
-    // A natural drag from the ball to a goal corner should land in the
-    // controllable band, rather than automatically taking an overpowered kick.
-    final length = (delta.distance / (size.height * .88)).clamp(0, 1);
-    return (
-      aim: _aimFromPoint(_dragNow!, size),
-      power: .52 + .48 * length,
-      curve: (delta.dx / size.width * 1.65).clamp(-.45, .45).toDouble(),
-    );
-  }
+  PenaltySwipe _swipeShot(Size size) =>
+      PenaltySwipe.resolve(_dragStart!, _dragNow!, size);
 
   void _clearDrag() {
     _dragStart = null;
@@ -148,14 +140,16 @@ class _PenaltyShellState extends State<_PenaltyShell> {
                 color: Color(0xFF6DD5FA),
                 fontSize: 10,
                 fontWeight: FontWeight.w800,
-                letterSpacing: 2.8,
+                letterSpacing: .35,
               ),
             ),
           ],
         ),
         actions: <Widget>[
           IconButton(
-              onPressed: _restart, icon: const Icon(Icons.refresh_rounded)),
+              onPressed: _restart,
+              tooltip: 'مباراة جديدة',
+              icon: const Icon(Icons.refresh_rounded)),
         ],
       ),
       body: SafeArea(
@@ -310,24 +304,9 @@ class _ScoreBar extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                for (final item in results.take(7))
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Icon(
-                      item == PenaltyOutcome.goal
-                          ? Icons.check_circle_rounded
-                          : Icons.cancel_rounded,
-                      size: 13,
-                      color: item == PenaltyOutcome.goal
-                          ? const Color(0xFF47E58A)
-                          : const Color(0xFFFF6B6B),
-                    ),
-                  ),
-              ],
-            ),
+            PenaltyKickHistory(results
+                .map((r) => PenaltyBallOutcome.values.byName(r.name))
+                .toList()),
           ],
         ),
       );
@@ -377,7 +356,7 @@ class _HintCard extends StatelessWidget {
     final accent = hud.phase == PenaltyPhase.saving
         ? const Color(0xFFFFD166)
         : hud.phase == PenaltyPhase.aiming && hud.previewActive
-            ? _shotPowerColor(hud.power)
+            ? penaltyPowerColor(hud.power)
             : const Color(0xFF66D9FF);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
@@ -496,7 +475,6 @@ class CinematicPenaltyGame extends FlameGame {
   double curve = 0;
   double flight = 0;
   double resultClock = 0;
-  double ambient = 0;
   double shotDuration = .92;
   int playerGoals = 0;
   int robotGoals = 0;
@@ -699,7 +677,6 @@ class CinematicPenaltyGame extends FlameGame {
     if (dt == 0) {
       return;
     }
-    ambient += dt;
     if (phase == PenaltyPhase.flying || phase == PenaltyPhase.result) {
       flight = (flight + dt / shotDuration).clamp(0.0, 1.0).toDouble();
       if (phase == PenaltyPhase.flying &&
@@ -840,50 +817,8 @@ class CinematicPenaltyGame extends FlameGame {
 
   void _drawFx(Canvas canvas, double w, double h) {
     if (phase == PenaltyPhase.aiming) {
-      final camera = PenaltyCamera3D(Size(w, h));
-      final ball = camera.project(PenaltyCamera3D.ballSpot);
-      canvas.drawCircle(
-          ball,
-          11,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5
-            ..color = const Color(0xA077DBFA));
-      final goal = camera.goal;
-      final target = Offset(
-          goal.left + aim.dx * goal.width, goal.top + aim.dy * goal.height);
-      if (_previewActive) {
-        final tint = _shotPowerColor(power);
-        final shadow = Paint()..color = const Color(0xA3051019);
-        final dot = Paint();
-        // Intent guide, not a promise of the final result: the keeper and
-        // existing accuracy model still decide what happens on release.
-        for (var i = 1; i <= 12; i++) {
-          final t = i / 13;
-          final screen = camera.project(camera.ball(t, aim, power, curve));
-          final radius = 3.0 - t;
-          canvas.drawCircle(screen, radius + 1.1, shadow);
-          dot.color = tint.withAlpha((155 + 95 * t).round());
-          canvas.drawCircle(screen, radius, dot);
-        }
-      }
-      final pulse = .5 + .5 * math.sin(ambient * 5);
-      canvas.drawCircle(
-        target,
-        11 + pulse * 5,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color =
-              const Color(0xFF6DD5FA).withAlpha((110 + pulse * 80).round()),
-      );
-      canvas.drawCircle(
-        target,
-        2.4,
-        Paint()
-          ..color =
-              _previewActive ? _shotPowerColor(power) : const Color(0xFF9DEAFF),
-      );
+      PenaltyAimGuide(PenaltyCamera3D(Size(w, h))).paint(canvas,
+          aim: aim, power: power, curve: curve, preview: _previewActive);
     }
 
     if (phase == PenaltyPhase.result && outcome == PenaltyOutcome.goal) {
@@ -903,9 +838,3 @@ class CinematicPenaltyGame extends FlameGame {
 
 Rect _localGoalRect(double width, double height) =>
     PenaltySceneGeometry.goalFor(Size(width, height));
-
-Color _shotPowerColor(double power) => power > .92
-    ? const Color(0xFFFF8B80)
-    : power >= .68
-        ? const Color(0xFF76ECD0)
-        : const Color(0xFF66D9FF);
