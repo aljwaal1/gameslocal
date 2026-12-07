@@ -9,18 +9,9 @@ import '../../core/network/local_network_core.dart';
 import '../../core/network/network_message.dart';
 import 'domino_four_player_game.dart';
 import 'domino_starting_player.dart';
+import 'domino_tile_view.dart';
 
-class DominoTile {
-  const DominoTile(this.left, this.right);
-  final int left;
-  final int right;
-  int get total => left + right;
-  bool get isDouble => left == right;
-  bool matches(int value) => left == value || right == value;
-  DominoTile flipped() => DominoTile(right, left);
-  @override
-  String toString() => '$left|$right';
-}
+export 'domino_tile_view.dart';
 
 class DominoGameScreen extends StatefulWidget {
   const DominoGameScreen({super.key, this.networkCore});
@@ -526,9 +517,9 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
       builder: (context, _) {
         final playableCount = localHand.where(canPlay).length;
         return Scaffold(
-          backgroundColor: const Color(0xFF1C1008),
+          backgroundColor: const Color(0xFF11241F),
           appBar: AppBar(
-            backgroundColor: const Color(0xFF211208),
+            backgroundColor: const Color(0xFF142D25),
             foregroundColor: Colors.white,
             title: const Text('الدومينو'),
             actions: <Widget>[
@@ -555,12 +546,12 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: <Color>[Color(0xFF2D180B), Color(0xFF130A05)],
+                  colors: <Color>[Color(0xFF18372E), Color(0xFF0E211C)],
                 ),
               ),
-              child: Column(
-                children: <Widget>[
-                  _ScoreHeader(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final summary = _ScoreHeader(
                     opponentName: opponentName,
                     playerScore: _localIsPlayer ? playerScore : botScore,
                     opponentScore: _localIsPlayer ? botScore : playerScore,
@@ -568,43 +559,78 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
                     roundNumber: roundNumber,
                     message: message,
                     isLocalTurn: isLocalTurn,
-                  ),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-                      child: _PremiumBoard(
-                        board: board,
-                        lastPlayedTile: lastPlayedTile,
-                        stockCount: stock.length,
-                        leftEnd: leftEnd,
-                        rightEnd: rightEnd,
-                        feltColors: feltColors(),
-                        onDraw: !_roundReady || roundFinished ? null : drawTile,
-                      ),
+                  );
+                  final table = Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                    child: _PremiumBoard(
+                      board: board,
+                      lastPlayedTile: lastPlayedTile,
+                      stockCount: stock.length,
+                      leftEnd: leftEnd,
+                      rightEnd: rightEnd,
+                      feltColors: feltColors(),
+                      onDraw: isLocalTurn && !roundFinished && stock.isNotEmpty
+                          ? drawTile
+                          : null,
+                      handCanMatchLeft: isLocalTurn &&
+                          !roundFinished &&
+                          leftEnd != null &&
+                          localHand.any((tile) => tile.matches(leftEnd!)),
+                      handCanMatchRight: isLocalTurn &&
+                          !roundFinished &&
+                          rightEnd != null &&
+                          localHand.any((tile) => tile.matches(rightEnd!)),
                     ),
-                  ),
-                  Padding(
+                  );
+                  final actions = Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: _ActionStrip(
                       stockCount: stock.length,
                       playableCount: playableCount,
                       roundFinished: roundFinished,
                       synchronized: _roundReady,
+                      playerTurn: isLocalTurn,
                       onDraw: drawTile,
                       onPass: passTurn,
                       onNextRound: nextRound,
                     ),
-                  ),
-                  const SizedBox(height: 5),
-                  _PlayerHand(
+                  );
+                  final hand = _PlayerHand(
                     tiles: sortedPlayerHand,
                     playerTurn: isLocalTurn,
                     roundFinished: roundFinished,
                     canPlay: canPlay,
                     onPlay: playPlayerTile,
-                  ),
-                  const SizedBox(height: 8),
-                ],
+                  );
+                  if (constraints.maxWidth >= 540 &&
+                      constraints.maxHeight < 500) {
+                    return Row(children: [
+                      Expanded(flex: 6, child: table),
+                      SizedBox(
+                        width: 260,
+                        child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Flexible(
+                                  child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: SizedBox(
+                                          width: 260, child: summary))),
+                              actions,
+                              hand,
+                            ]),
+                      ),
+                    ]);
+                  }
+                  return Column(children: [
+                    summary,
+                    Expanded(child: table),
+                    actions,
+                    const SizedBox(height: 5),
+                    hand,
+                    const SizedBox(height: 8),
+                  ]);
+                },
               ),
             ),
           ),
@@ -755,7 +781,10 @@ class _PremiumBoard extends StatelessWidget {
     required this.rightEnd,
     required this.feltColors,
     required this.onDraw,
+    required this.handCanMatchLeft,
+    required this.handCanMatchRight,
   });
+  final bool handCanMatchLeft, handCanMatchRight;
   final List<DominoTile> board;
   final DominoTile? lastPlayedTile;
   final int stockCount;
@@ -773,9 +802,9 @@ class _PremiumBoard extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: <Color>[
-            Color(0xFF7A4723),
-            Color(0xFF3A1C0C),
-            Color(0xFF9A6233)
+            Color(0xFF507267),
+            Color(0xFF203A31),
+            Color(0xFF567E70)
           ],
         ),
         borderRadius: BorderRadius.circular(28),
@@ -798,45 +827,56 @@ class _PremiumBoard extends StatelessWidget {
                 color: Color(0x77000000), blurRadius: 16, spreadRadius: 1),
           ],
         ),
-        child: Stack(children: <Widget>[
-          Positioned(
-              top: 10,
-              left: 10,
-              child: _EndBadge(label: 'يسار', value: leftEnd)),
-          Positioned(
-              top: 10,
-              right: 10,
-              child: _EndBadge(label: 'يمين', value: rightEnd)),
-          Positioned(
-            top: 9,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: InkWell(
-                onTap: onDraw,
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: const Color(0x33000000),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0x22FFFFFF)),
+        child: Column(children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.all(6),
+            child: Row(
+              textDirection: TextDirection.ltr,
+              children: [
+                Expanded(
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: _EndBadge(
+                            label: 'الطرف الأيسر',
+                            value: leftEnd,
+                            matched: handCanMatchLeft))),
+                Tooltip(
+                  message: 'مخزون السحب: $stockCount',
+                  child: Semantics(
+                    button: onDraw != null,
+                    label: 'مخزون السحب',
+                    child: InkWell(
+                      onTap: onDraw,
+                      borderRadius: BorderRadius.circular(10),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 5),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          const Icon(Icons.layers_rounded,
+                              color: Color(0xFFFFE1A8), size: 15),
+                          const SizedBox(width: 4),
+                          Text('$stockCount',
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w900)),
+                        ]),
+                      ),
+                    ),
                   ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: <Widget>[
-                    const Icon(Icons.layers_rounded,
-                        color: Color(0xFFFFE1A8), size: 16),
-                    const SizedBox(width: 5),
-                    Text('$stockCount',
-                        style: const TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.w900)),
-                  ]),
                 ),
-              ),
+                Expanded(
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: _EndBadge(
+                            label: 'الطرف الأيمن',
+                            value: rightEnd,
+                            matched: handCanMatchRight))),
+              ],
             ),
           ),
-          Positioned.fill(
-            top: 48,
+          Expanded(
             child: board.isEmpty
                 ? const Center(
                     child: FittedBox(
@@ -977,10 +1017,10 @@ class _GeometricDominoChain extends StatelessWidget {
   _ChainLayout _fit(Size size) {
     var multiplier = 1.0;
     var layout = _buildLayout(size, multiplier);
-    while ((layout.bounds.height > size.height - 12 ||
-            layout.bounds.width > size.width - 12) &&
-        multiplier > .58) {
-      multiplier -= .04;
+    while ((layout.bounds.height > max(0, size.height - 12) ||
+            layout.bounds.width > max(0, size.width - 12)) &&
+        multiplier > .22) {
+      multiplier *= .88;
       layout = _buildLayout(size, multiplier);
     }
     return layout;
@@ -996,7 +1036,7 @@ class _GeometricDominoChain extends StatelessWidget {
       final translated = Offset(dx, dy);
 
       return Stack(
-        clipBehavior: Clip.none,
+        clipBehavior: Clip.hardEdge,
         children: <Widget>[
           for (final placement in layout.placements)
             Positioned(
@@ -1037,7 +1077,9 @@ class _GeometricDominoChain extends StatelessWidget {
 }
 
 class _EndBadge extends StatelessWidget {
-  const _EndBadge({required this.label, required this.value});
+  const _EndBadge(
+      {required this.label, required this.value, required this.matched});
+  final bool matched;
   final String label;
   final int? value;
 
@@ -1045,17 +1087,20 @@ class _EndBadge extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: const Color(0x33000000),
+          color: const Color(0xAA102923),
           borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+              color: matched ? const Color(0xFF53EABB) : Colors.white24),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: <Widget>[
-          Text(label,
-              style: const TextStyle(color: Colors.white54, fontSize: 9)),
+          Text(label, style: const TextStyle(color: Colors.white, fontSize: 9)),
           const SizedBox(width: 5),
           Text(
             value?.toString() ?? '—',
-            style: const TextStyle(
-                color: Color(0xFFFFE0A3), fontWeight: FontWeight.w900),
+            style: TextStyle(
+                color:
+                    matched ? const Color(0xFF85FFD4) : const Color(0xFFFFE0A3),
+                fontWeight: FontWeight.w900),
           ),
         ]),
       );
@@ -1067,6 +1112,7 @@ class _ActionStrip extends StatelessWidget {
     required this.playableCount,
     required this.roundFinished,
     required this.synchronized,
+    required this.playerTurn,
     required this.onDraw,
     required this.onPass,
     required this.onNextRound,
@@ -1075,55 +1121,69 @@ class _ActionStrip extends StatelessWidget {
   final int playableCount;
   final bool roundFinished;
   final bool synchronized;
+  final bool playerTurn;
   final VoidCallback onDraw;
   final VoidCallback onPass;
   final VoidCallback onNextRound;
 
   @override
-  Widget build(BuildContext context) => Row(children: <Widget>[
-        Expanded(
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF0E6F55),
-              foregroundColor: Colors.white,
-              minimumSize: const Size(0, 44),
+  Widget build(BuildContext context) => LayoutBuilder(
+      builder: (context, constraints) => Row(children: <Widget>[
+            Expanded(
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF0E6F55),
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 44),
+                ),
+                onPressed: !synchronized ||
+                        !playerTurn ||
+                        roundFinished ||
+                        stockCount == 0
+                    ? null
+                    : onDraw,
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 19),
+                label: Text('سحب ($stockCount)'),
+              ),
             ),
-            onPressed: !synchronized || roundFinished ? null : onDraw,
-            icon: const Icon(Icons.add_circle_outline_rounded, size: 19),
-            label: Text('سحب ($stockCount)'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFFFD98B),
-              side: const BorderSide(color: Color(0x66FFD98B)),
-              minimumSize: const Size(0, 44),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFFFD98B),
+                  side: const BorderSide(color: Color(0x66FFD98B)),
+                  minimumSize: const Size(0, 44),
+                ),
+                onPressed: !synchronized
+                    ? null
+                    : (roundFinished
+                        ? onNextRound
+                        : playerTurn && stockCount == 0 && playableCount == 0
+                            ? onPass
+                            : null),
+                icon: Icon(roundFinished
+                    ? Icons.play_arrow_rounded
+                    : Icons.skip_next_rounded),
+                label: Text(roundFinished ? 'جولة جديدة' : 'تمرير'),
+              ),
             ),
-            onPressed:
-                !synchronized ? null : (roundFinished ? onNextRound : onPass),
-            icon: Icon(roundFinished
-                ? Icons.play_arrow_rounded
-                : Icons.skip_next_rounded),
-            label: Text(roundFinished ? 'جولة جديدة' : 'تمرير'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: const Color(0x22FFFFFF),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            '$playableCount متاحة',
-            style: const TextStyle(color: Colors.white70, fontSize: 11),
-          ),
-        ),
-      ]);
+            if (constraints.maxWidth >= 285) ...[
+              const SizedBox(width: 8),
+              Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0x22FFFFFF),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  playerTurn && !roundFinished ? '$playableCount متاحة' : '—',
+                  style: const TextStyle(color: Colors.white70, fontSize: 11),
+                ),
+              ),
+            ],
+          ]));
 }
 
 class _PlayerHand extends StatelessWidget {
@@ -1145,8 +1205,8 @@ class _PlayerHand extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(8, 9, 8, 7),
         decoration: const BoxDecoration(
-          color: Color(0xFF261309),
-          border: Border(top: BorderSide(color: Color(0x553B2417))),
+          color: Color(0xFF132A23),
+          border: Border(top: BorderSide(color: Color(0x554A7969))),
         ),
         child: SizedBox(
           height: 94,
@@ -1161,14 +1221,16 @@ class _PlayerHand extends StatelessWidget {
               final enabled = playerTurn && !roundFinished && canPlay(tile);
               return AnimatedOpacity(
                 duration: const Duration(milliseconds: 180),
-                opacity: enabled ? 1 : 0.48,
+                opacity: enabled ? 1 : 0.76,
                 child: AnimatedSlide(
                   duration: const Duration(milliseconds: 180),
                   offset: enabled ? const Offset(0, -0.05) : Offset.zero,
                   child: InkWell(
                     onTap: enabled ? () => onPlay(tile) : null,
                     borderRadius: BorderRadius.circular(12),
-                    child: DominoTileView(tile: tile, playable: enabled),
+                    child: Align(
+                        alignment: Alignment.center,
+                        child: DominoTileView(tile: tile, playable: enabled)),
                   ),
                 ),
               );
@@ -1176,148 +1238,4 @@ class _PlayerHand extends StatelessWidget {
           ),
         ),
       );
-}
-
-class DominoTileView extends StatelessWidget {
-  const DominoTileView({
-    super.key,
-    required this.tile,
-    this.compact = false,
-    this.playable = false,
-    this.lastPlayed = false,
-    this.horizontal = false,
-    this.scale = 1,
-  });
-  final DominoTile tile;
-  final bool compact;
-  final bool playable;
-  final bool lastPlayed;
-  final bool horizontal;
-  final double scale;
-
-  @override
-  Widget build(BuildContext context) {
-    final baseLongSide = compact ? 54.0 : 78.0;
-    final baseShortSide = compact ? 29.0 : 45.0;
-    final longSide = baseLongSide * scale;
-    final shortSide = baseShortSide * scale;
-    final width = horizontal ? longSide : shortSide;
-    final height = horizontal ? shortSide : longSide;
-    final pipSize = (compact ? 2.7 : 3.8) * max(.82, scale);
-    final borderColor = lastPlayed
-        ? const Color(0xFFFFD166)
-        : playable
-            ? const Color(0xFF38D9A9)
-            : const Color(0xFFB8A88A);
-    final faces = <Widget>[
-      Expanded(child: _PipFace(value: tile.left, pipSize: pipSize)),
-      Container(
-        width: horizontal ? 1.2 : null,
-        height: horizontal ? null : 1.2,
-        margin: horizontal
-            ? const EdgeInsets.symmetric(vertical: 4)
-            : const EdgeInsets.symmetric(horizontal: 4),
-        color: const Color(0xFFB8AB8D),
-      ),
-      Expanded(child: _PipFace(value: tile.right, pipSize: pipSize)),
-    ];
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[Color(0xFFFFF9E7), Color(0xFFEADFC5)],
-        ),
-        borderRadius: BorderRadius.circular(compact ? 7 : 10),
-        border: Border.all(
-          color: borderColor,
-          width: playable || lastPlayed ? 2.3 : 1.1,
-        ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: playable || lastPlayed
-                ? const Color(0x5500D6A0)
-                : const Color(0x66000000),
-            blurRadius: playable || lastPlayed ? 10 : 5,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: horizontal ? Row(children: faces) : Column(children: faces),
-    );
-  }
-}
-
-class _PipFace extends StatelessWidget {
-  const _PipFace({required this.value, required this.pipSize});
-  final int value;
-  final double pipSize;
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-        painter: _PipPainter(value: value, pipSize: pipSize),
-        child: const SizedBox.expand(),
-      );
-}
-
-class _PipPainter extends CustomPainter {
-  const _PipPainter({required this.value, required this.pipSize});
-  final int value;
-  final double pipSize;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = const Color(0xFF17382F);
-    final l = size.width * .27;
-    final r = size.width * .73;
-    final t = size.height * .27;
-    final cy = size.height * .5;
-    final b = size.height * .73;
-    final cx = size.width * .5;
-    final points = <Offset>[];
-    switch (value) {
-      case 1:
-        points.add(Offset(cx, cy));
-        break;
-      case 2:
-        points.addAll(<Offset>[Offset(l, t), Offset(r, b)]);
-        break;
-      case 3:
-        points.addAll(<Offset>[Offset(l, t), Offset(cx, cy), Offset(r, b)]);
-        break;
-      case 4:
-        points.addAll(
-            <Offset>[Offset(l, t), Offset(r, t), Offset(l, b), Offset(r, b)]);
-        break;
-      case 5:
-        points.addAll(<Offset>[
-          Offset(l, t),
-          Offset(r, t),
-          Offset(cx, cy),
-          Offset(l, b),
-          Offset(r, b)
-        ]);
-        break;
-      case 6:
-        points.addAll(<Offset>[
-          Offset(l, t),
-          Offset(r, t),
-          Offset(l, cy),
-          Offset(r, cy),
-          Offset(l, b),
-          Offset(r, b)
-        ]);
-        break;
-    }
-    for (final p in points) {
-      canvas.drawCircle(p, pipSize, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _PipPainter oldDelegate) =>
-      oldDelegate.value != value || oldDelegate.pipSize != pipSize;
 }

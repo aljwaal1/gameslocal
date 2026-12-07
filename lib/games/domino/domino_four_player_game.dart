@@ -7,6 +7,7 @@ import '../../core/audio_feedback.dart';
 import 'domino_blocked_result.dart';
 import 'domino_starting_player.dart';
 import 'domino_turn_order.dart';
+import 'domino_tile_view.dart';
 
 class DominoFourPlayerScreen extends StatefulWidget {
   const DominoFourPlayerScreen({super.key});
@@ -143,179 +144,185 @@ class _DominoFourPlayerScreenState extends State<DominoFourPlayerScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+        backgroundColor: const Color(0xFF11241F),
         appBar: AppBar(
-          title: const Text('دومينو — 4 لاعبين محليًا'),
+          title: const Text('دومينو | ٤ لاعبين'),
+          backgroundColor: const Color(0xFF17251F),
+          foregroundColor: Colors.white,
           actions: [
-            IconButton(onPressed: _newGame, icon: const Icon(Icons.refresh)),
+            IconButton(
+                onPressed: _newGame,
+                tooltip: 'لعبة جديدة',
+                icon: const Icon(Icons.refresh)),
           ],
         ),
         body: SafeArea(
-          child: Column(
-            children: [
-              const Padding(
-                padding: EdgeInsets.all(8),
-                child: Text(
-                  'مرّر الهاتف للاعب صاحب الدور. القطع المخفية للاعبين الآخرين.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              Wrap(
-                spacing: 8,
-                children: List.generate(
-                  4,
-                  (index) => Chip(
-                    avatar: CircleAvatar(child: Text('${index + 1}')),
-                    label: Text('${hands[index].length} قطع'),
-                    backgroundColor:
-                        !gameFinished && index == turns.currentPlayer
-                            ? Colors.amber
-                            : null,
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(10),
-                child: Text(
-                  message,
-                  style: Theme.of(context).textTheme.titleMedium,
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              Expanded(
-                flex: 5,
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  child: Container(
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        begin: Alignment.topRight,
-                        end: Alignment.bottomLeft,
-                        colors: <Color>[Color(0xFF083D39), Color(0xFF0F766E)],
+          child: LayoutBuilder(builder: (context, constraints) {
+            final wide =
+                constraints.maxWidth >= 540 && constraints.maxHeight < 500;
+            final status = Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                for (var i = 0; i < 4; i++)
+                  Expanded(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      decoration: BoxDecoration(
+                        color: !gameFinished && i == turns.currentPlayer
+                            ? const Color(0xFF21624C)
+                            : const Color(0xFF203931),
+                        borderRadius: BorderRadius.circular(9),
                       ),
-                      borderRadius: BorderRadius.circular(22),
-                      boxShadow: const <BoxShadow>[
-                        BoxShadow(
-                            color: Color(0x330F172A),
-                            blurRadius: 14,
-                            offset: Offset(0, 6)),
-                      ],
+                      child: Text('${i + 1}  •  ${hands[i].length}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800)),
                     ),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) => Center(
-                        child: FittedBox(
+                  ),
+              ]),
+              const SizedBox(height: 5),
+              Semantics(
+                  liveRegion: true,
+                  child: Text(message,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: Color(0xFFD9F3E5),
+                          fontWeight: FontWeight.w800))),
+            ]);
+            final table = Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [Color(0xFF286457), Color(0xFF113C33)],
+                ),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFF619486)),
+              ),
+              child: Column(children: [
+                Row(
+                    textDirection: TextDirection.ltr,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('يسار: ${left ?? '—'}',
+                          style: const TextStyle(color: Colors.white70)),
+                      Text('يمين: ${right ?? '—'}',
+                          style: const TextStyle(color: Colors.white70)),
+                    ]),
+                Expanded(
+                    child: Center(
+                  child: board.isEmpty
+                      ? const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('ابدأ بقطعة من يدك',
+                              style: TextStyle(color: Colors.white70)))
+                      : FittedBox(
                           fit: BoxFit.scaleDown,
                           child: SizedBox(
-                            width: 390,
-                            child: Wrap(
-                              alignment: WrapAlignment.center,
-                              runAlignment: WrapAlignment.center,
-                              spacing: 2,
-                              runSpacing: 2,
-                              children: <Widget>[
-                                for (final tile in board)
-                                  _tile(tile, false, compact: true),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                              width: wide ? 250 : 330,
+                              child: Wrap(
+                                textDirection: TextDirection.ltr,
+                                alignment: WrapAlignment.center,
+                                spacing: 2,
+                                runSpacing: 2,
+                                children: [
+                                  for (final tile in board)
+                                    _tile(tile, false, compact: true)
+                                ],
+                              ))),
+                )),
+              ]),
+            );
+            final hand = SizedBox(
+              height: wide ? 61 : 71,
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (!gameFinished)
+                      for (final tile in hands[turns.currentPlayer])
+                        _tile(tile, true, compact: true),
+                  ]),
                 ),
               ),
-              Text(
-                gameFinished
-                    ? 'انتهت اللعبة'
-                    : 'قطع اللاعب ${turns.currentPlayer + 1}',
-                style: const TextStyle(fontWeight: FontWeight.w900),
-              ),
+            );
+            final handLabel = Text(
+              gameFinished
+                  ? 'انتهت اللعبة'
+                  : 'قطع اللاعب ${turns.currentPlayer + 1}',
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.w800),
+            );
+            final pass = OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFB3F3D9)),
+              onPressed: gameFinished || hands[turns.currentPlayer].any(_legal)
+                  ? null
+                  : _pass,
+              child: const Text('تمرير الدور'),
+            );
+            final controls = Row(children: [
+              Expanded(child: pass),
+              const SizedBox(width: 6),
               Expanded(
-                flex: 2,
-                child: LayoutBuilder(
-                  builder: (context, constraints) => Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          for (final tile in hands[turns.currentPlayer])
-                            _tile(tile, !gameFinished,
-                                compact: constraints.maxWidth < 390),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: gameFinished ? null : _pass,
-                        icon: const Icon(Icons.skip_next),
-                        label: const Text('تمرير الدور'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: _newGame,
-                        icon: const Icon(Icons.restart_alt),
-                        label: const Text('لعبة جديدة'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+                  child: FilledButton(
+                onPressed: _newGame,
+                child: const Text('لعبة جديدة'),
+              )),
+            ]);
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+              child: wide
+                  ? Row(children: [
+                      Expanded(child: table),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                          width: 258,
+                          child: Column(children: [
+                            Flexible(
+                                child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child:
+                                        SizedBox(width: 258, child: status))),
+                            handLabel,
+                            hand,
+                            controls,
+                          ])),
+                    ])
+                  : Column(children: [
+                      status,
+                      const SizedBox(height: 5),
+                      Expanded(child: table),
+                      const SizedBox(height: 5),
+                      handLabel,
+                      hand,
+                      controls,
+                    ]),
+            );
+          }),
         ),
       );
 
-  Widget _tile(_Tile tile, bool playable, {bool compact = false}) => Padding(
-        padding: EdgeInsets.all(compact ? 2 : 4),
-        child: InkWell(
-          onTap: playable ? () => _play(tile) : null,
-          child: Container(
-            width: compact ? 40 : 54,
-            height: compact ? 58 : 76,
-            decoration: BoxDecoration(
-              color: playable && _legal(tile)
-                  ? Colors.white
-                  : Colors.grey.shade300,
-              border: Border.all(
-                color: playable && _legal(tile) ? Colors.green : Colors.black54,
-                width: 2,
-              ),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                Text(
-                  '${tile.a}',
-                  style: TextStyle(
-                      fontSize: compact ? 16 : 22,
-                      color: const Color(0xFF0F172A),
-                      fontWeight: FontWeight.w900),
-                ),
-                const Divider(height: 2, color: Colors.black),
-                Text(
-                  '${tile.b}',
-                  style: TextStyle(
-                      fontSize: compact ? 16 : 22,
-                      color: const Color(0xFF0F172A),
-                      fontWeight: FontWeight.w900),
-                ),
-              ],
-            ),
-          ),
+  Widget _tile(_Tile tile, bool inHand, {bool compact = false}) {
+    final playable = inHand && _legal(tile);
+    return Padding(
+      padding: EdgeInsets.all(compact ? 2 : 4),
+      child: InkWell(
+        onTap: playable ? () => _play(tile) : null,
+        borderRadius: BorderRadius.circular(9),
+        child: DominoTileView(
+          tile: DominoTile(tile.a, tile.b),
+          compact: compact,
+          playable: playable,
+          horizontal: !inHand,
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _Tile {

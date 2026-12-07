@@ -102,6 +102,29 @@ Future<void> _fixture(
 }
 
 void main() {
+  testWidgets('actions communicate when pass and stock cannot be used',
+      (tester) async {
+    final core = _Connection(LocalNetworkMode.host);
+    addTearDown(core.dispose);
+    final state = await _mount(tester, core: core);
+    await _sync(tester, core);
+    await _fixture(tester, state,
+        host: [const DominoTile(2, 5)],
+        guest: [const DominoTile(2, 6)],
+        board: [const DominoTile(2, 3)]);
+    final pass = find.ancestor(
+        of: find.text('تمرير'), matching: find.byType(OutlinedButton));
+    final draw = find.ancestor(
+        of: find.text('سحب (0)'), matching: find.byType(FilledButton));
+    expect(tester.widget<OutlinedButton>(pass).onPressed, isNull);
+    expect(tester.widget<FilledButton>(draw).onPressed, isNull);
+    await _fixture(tester, state,
+        host: [const DominoTile(1, 5)],
+        guest: [const DominoTile(2, 6)],
+        board: [const DominoTile(2, 3)]);
+    expect(tester.widget<OutlinedButton>(pass).onPressed, isNotNull);
+  });
+
   testWidgets('received last draw ends a blocked round even without a pass',
       (tester) async {
     final core = _Connection(LocalNetworkMode.host);

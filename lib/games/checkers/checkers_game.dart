@@ -253,6 +253,18 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
     }
 
     final piece = board[r][c];
+    if (isCurrentPlayerPiece(piece) &&
+        !mustContinueCapture &&
+        (selectedRow != r || selectedCol != c)) {
+      final moves = allLegalMoves(forRed: redTurn);
+      if (!moves.any((move) => move.fromRow == r && move.fromCol == c)) {
+        GameFeedback.error(GameAudioTheme.checkers);
+        setState(() => message = moves.any((move) => move.isCapture)
+            ? 'الأسر إجباري • اختر الحجر المعلَّم'
+            : 'هذا الحجر لا يملك نقلة متاحة');
+        return;
+      }
+    }
     if (selectedRow == null) {
       if (isCurrentPlayerPiece(piece)) {
         GameFeedback.tap(GameAudioTheme.checkers);
@@ -762,10 +774,23 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
     return AnimatedBuilder(
       animation: settings,
       builder: (context, _) {
-        final targets = possibleTargets;
+        final interactive = !gameFinished &&
+            !botThinking &&
+            isMyNetworkTurn &&
+            (!playVsBot || redTurn);
+        final targets = interactive ? possibleTargets : const <String>{};
+        final captureSources =
+            interactive ? forcedCaptureSources : const <String>{};
+        final captureTargets = interactive && selectedRow != null
+            ? captureMovesFrom(selectedRow!, selectedCol!, redTurn)
+                .map((move) => '${move.toRow},${move.toCol}')
+                .toSet()
+            : const <String>{};
         return Scaffold(
+          backgroundColor: const Color(0xFFF4F7FC),
           appBar: AppBar(
-            title: const Text('الضامة'),
+            title: const Text('الضامة',
+                style: TextStyle(fontWeight: FontWeight.w900)),
             actions: [
               if (networkMode &&
                   localPlayerIsRed &&
@@ -782,9 +807,12 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
               )
             ],
           ),
-          body: Column(
-            children: [
-              Padding(
+          body: SafeArea(
+            child: LayoutBuilder(builder: (context, constraints) {
+              final landscape =
+                  constraints.maxWidth > constraints.maxHeight * 1.4;
+              final panelWidth = min(280.0, constraints.maxWidth * .44);
+              final panel = Padding(
                 padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
                 child: Container(
                   decoration: BoxDecoration(
@@ -833,10 +861,13 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                                child: Text(message,
-                                    style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold))),
+                                child: Semantics(
+                              liveRegion: true,
+                              child: Text(message,
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold)),
+                            )),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -846,7 +877,7 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
                                 child: _InfoChip(
                                     label: 'المستوى',
                                     value: networkMode
-                                        ? 'Wi‑Fi'
+                                        ? 'شبكة'
                                         : settings
                                             .botDifficultyTextFor('checkers'))),
                             const SizedBox(width: 8),
@@ -899,6 +930,7 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
                             ],
                             selected: {playVsBot},
                             onSelectionChanged: (value) {
+                              if (value.first == playVsBot) return;
                               setState(() => playVsBot = value.first);
                               resetBoard();
                             },
@@ -908,8 +940,8 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
                     ),
                   ),
                 ),
-              ),
-              Expanded(
+              );
+              final playArea = Expanded(
                 child: Center(
                   child: AspectRatio(
                     aspectRatio: 1,
@@ -946,6 +978,7 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(18),
                           child: GridView.builder(
+                            padding: EdgeInsets.zero,
                             physics: const NeverScrollableScrollPhysics(),
                             gridDelegate:
                                 const SliverGridDelegateWithFixedCrossAxisCount(
@@ -960,8 +993,9 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
                                 piece: board[r][c],
                                 selected: selectedRow == r && selectedCol == c,
                                 possibleMove: targets.contains('$r,$c'),
-                                forcedCapture:
-                                    forcedCaptureSources.contains('$r,$c'),
+                                forcedCapture: captureSources.contains('$r,$c'),
+                                captureTarget: captureTargets.contains('$r,$c'),
+                                interactive: interactive && (r + c).isOdd,
                                 onTap: () => tapCell(r, c),
                               );
                             },
@@ -971,8 +1005,21 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
                     ),
                   ),
                 ),
-              ),
-            ],
+              );
+              return landscape
+                  ? Row(children: [
+                      SizedBox(
+                        width: panelWidth,
+                        child: Center(
+                            child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: SizedBox(width: panelWidth, child: panel),
+                        )),
+                      ),
+                      playArea,
+                    ])
+                  : Column(children: [panel, playArea]);
+            }),
           ),
         );
       },
@@ -1006,65 +1053,107 @@ class _InfoChip extends StatelessWidget {
 }
 
 class _BoardCell extends StatelessWidget {
-  const _BoardCell(
-      {required this.row,
-      required this.col,
-      required this.piece,
-      required this.selected,
-      required this.possibleMove,
-      required this.forcedCapture,
-      required this.onTap});
+  const _BoardCell({
+    required this.row,
+    required this.col,
+    required this.piece,
+    required this.selected,
+    required this.possibleMove,
+    required this.forcedCapture,
+    required this.captureTarget,
+    required this.interactive,
+    required this.onTap,
+  });
   final int row;
   final int col;
   final Piece piece;
-  final bool selected;
-  final bool possibleMove;
-  final bool forcedCapture;
+  final bool selected, possibleMove, forcedCapture, captureTarget, interactive;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final dark = (row + col).isOdd;
-    final baseColor = dark ? const Color(0xFF7A542B) : const Color(0xFFF4DCA8);
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: selected
-                ? const [Color(0xFFFFE08A), Color(0xFFFFB703)]
-                : possibleMove
-                    ? const [Color(0xFFE9FBCF), Color(0xFF9BE564)]
-                    : [baseColor.withOpacity(0.92), baseColor],
+    final pieceName = switch (piece) {
+      Piece.empty => 'فارغة',
+      Piece.red => 'حجر أحمر',
+      Piece.black => 'حجر أسود',
+      Piece.redKing => 'ملك أحمر',
+      Piece.blackKing => 'ملك أسود',
+    };
+    final label = [
+      'الصف ${row + 1}، العمود ${col + 1}، $pieceName',
+      if (selected) 'محدد',
+      if (forcedCapture) 'أسر إجباري',
+      if (possibleMove) captureTarget ? 'وجهة أسر' : 'نقلة متاحة',
+    ].join('، ');
+    final paintColor = dark ? const Color(0xFF345461) : const Color(0xFFE7D9B9);
+    final edge = selected
+        ? const Color(0xFFFFD99A)
+        : forcedCapture
+            ? const Color(0xFFFF9361)
+            : possibleMove
+                ? const Color(0xFF9AFFDB)
+                : Colors.transparent;
+    return Semantics(
+      label: label,
+      selected: selected,
+      button: dark,
+      enabled: interactive,
+      onTap: interactive ? onTap : null,
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: ValueKey('checkers-cell-$row-$col'),
+        behavior: HitTestBehavior.opaque,
+        onTap: interactive ? onTap : null,
+        child: AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 140),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.alphaBlend(Colors.white.withAlpha(30), paintColor),
+                paintColor,
+              ],
+            ),
+            border: Border.all(
+                color: edge, width: edge == Colors.transparent ? 0 : 2),
           ),
-          border: Border.all(
-              color: forcedCapture
-                  ? const Color(0xFFFF3B30)
-                  : Colors.black.withOpacity(0.25),
-              width: forcedCapture ? 3 : 0.55),
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            if (possibleMove && piece == Piece.empty)
-              Container(
-                width: 16,
-                height: 16,
-                decoration: BoxDecoration(
+          child: LayoutBuilder(builder: (context, size) {
+            final extent = min(size.maxWidth, size.maxHeight);
+            return Stack(alignment: Alignment.center, children: [
+              if (possibleMove && piece == Piece.empty)
+                Container(
+                  width: extent * (captureTarget ? .60 : .36),
+                  height: extent * (captureTarget ? .60 : .36),
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: AppColors.primary.withOpacity(0.38)),
-              ),
-            if (forcedCapture)
-              const Positioned(
-                  top: 2,
-                  right: 2,
-                  child: Icon(Icons.priority_high,
-                      color: Color(0xFFFF3B30), size: 16)),
-            _PieceView(piece: piece),
-          ],
+                    color: const Color(0x257DFFD4),
+                    border:
+                        Border.all(color: const Color(0xFFA4FFE5), width: 1.4),
+                  ),
+                  child: captureTarget
+                      ? Icon(Icons.close,
+                          size: extent * .36, color: const Color(0xFFD1FFF2))
+                      : null,
+                ),
+              if (piece != Piece.empty)
+                _PieceView(piece: piece, diameter: extent * .83),
+              if (forcedCapture)
+                Positioned(
+                  top: 1,
+                  right: 1,
+                  child: Icon(Icons.bolt_rounded,
+                      size: extent * .37,
+                      color: const Color(0xFFFFD09F),
+                      shadows: const [
+                        Shadow(color: Colors.black, blurRadius: 3),
+                      ]),
+                ),
+            ]);
+          }),
         ),
       ),
     );
@@ -1072,48 +1161,51 @@ class _BoardCell extends StatelessWidget {
 }
 
 class _PieceView extends StatelessWidget {
-  const _PieceView({required this.piece});
+  const _PieceView({required this.piece, required this.diameter});
   final Piece piece;
+  final double diameter;
 
   @override
   Widget build(BuildContext context) {
-    if (piece == Piece.empty) return const SizedBox.shrink();
     final isRed = piece == Piece.red || piece == Piece.redKing;
     final king = piece == Piece.redKing || piece == Piece.blackKing;
-    final mainColor = isRed ? const Color(0xFFD94B4B) : const Color(0xFF222831);
-    final darkColor = isRed ? const Color(0xFF8E2525) : const Color(0xFF0B0F14);
+    final colors = isRed
+        ? const [Color(0xFFFF9571), Color(0xFFE54342), Color(0xFF8D2130)]
+        : const [Color(0xFF7D90A8), Color(0xFF293A52), Color(0xFF0A1324)];
+    final rim = isRed ? const Color(0xFFFFBA9C) : const Color(0xFFBACBE2);
     return Container(
-      width: 38,
-      height: 38,
+      width: diameter,
+      height: diameter,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: RadialGradient(
-          center: const Alignment(-0.35, -0.45),
-          radius: 0.95,
-          colors: [Colors.white.withOpacity(0.35), mainColor, darkColor],
-          stops: const [0.05, 0.55, 1],
+          center: const Alignment(-.38, -.54),
+          radius: 1.06,
+          colors: colors,
+          stops: const [.04, .55, 1],
         ),
-        border: Border.all(color: Colors.white.withOpacity(0.82), width: 1.5),
+        border: Border.all(color: rim, width: diameter * .055),
         boxShadow: const [
-          BoxShadow(blurRadius: 7, offset: Offset(1, 3), color: Colors.black38)
+          BoxShadow(blurRadius: 4, offset: Offset(0, 2), color: Colors.black54)
         ],
       ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Container(
-            width: 27,
-            height: 27,
-            decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                    color: Colors.white.withOpacity(0.20), width: 1.1)),
+      child: Stack(alignment: Alignment.center, children: [
+        Container(
+          width: diameter * .72,
+          height: diameter * .72,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: rim.withAlpha(147), width: .8),
           ),
-          if (king)
-            const Icon(Icons.workspace_premium,
-                color: Color(0xFFFFD166), size: 21),
-        ],
-      ),
+        ),
+        if (king)
+          Icon(Icons.workspace_premium,
+              color: const Color(0xFFFFDF82),
+              size: diameter * .59,
+              shadows: const [
+                Shadow(color: Colors.black54, blurRadius: 3),
+              ]),
+      ]),
     );
   }
 }
