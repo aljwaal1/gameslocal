@@ -144,8 +144,9 @@ class _XoGameScreenState extends State<XoGameScreen>
       return;
     }
     if (action == 'xo_state' && !isHost) {
-      final raw = networkMessage.payload['cells'] as List<dynamic>? ?? const [];
-      if (raw.length != 9) return;
+      final raw = networkMessage.payload['cells'];
+      if (raw is! List || raw.length != 9) return;
+      final previousLine = winLine.join(',');
       setState(() {
         cells = raw.map((value) {
           final name = value.toString();
@@ -155,16 +156,30 @@ class _XoGameScreenState extends State<XoGameScreen>
           );
         }).toList();
         xTurn = networkMessage.payload['xTurn'] == true;
-        message = (networkMessage.payload['message'] ?? '').toString();
         xWins = (networkMessage.payload['xWins'] as num?)?.toInt() ?? xWins;
         oWins = (networkMessage.payload['oWins'] as num?)?.toInt() ?? oWins;
         draws = (networkMessage.payload['draws'] as num?)?.toInt() ?? draws;
-        winLine =
-            (networkMessage.payload['winLine'] as List<dynamic>? ?? const [])
-                .map((value) => (value as num).toInt())
-                .toList();
+        final remoteLine = networkMessage.payload['winLine'];
+        winLine = remoteLine is List
+            ? remoteLine
+                .whereType<int>()
+                .where((i) => i >= 0 && i < 9)
+                .toSet()
+                .toList()
+            : <int>[];
         roundCounted = networkMessage.payload['finished'] == true;
+        if (!roundCounted || winLine.length != 3) winLine = <int>[];
+        message = roundCounted
+            ? (winLine.isEmpty
+                ? 'تعادل'
+                : 'فاز ${cells[winLine.first].name.toUpperCase()}')
+            : (xTurn ? 'أنت O - بانتظار دور X' : 'أنت O - دورك');
       });
+      if (winLine.isNotEmpty && previousLine != winLine.join(',')) {
+        lineController.forward(from: 0);
+      } else if (winLine.isEmpty && previousLine.isNotEmpty) {
+        lineController.reset();
+      }
       return;
     }
     final index = (networkMessage.payload['index'] as num?)?.toInt() ?? -1;
@@ -471,15 +486,28 @@ class _XoGameScreenState extends State<XoGameScreen>
         },
       );
     }
+    final turn = xTurn ? XoCell.x : XoCell.o;
+    final finished = roundCounted || winLine.isNotEmpty;
+    final highlight = connectionLost
+        ? const Color(0xFFFF9CA8)
+        : winLine.isNotEmpty
+            ? _xoMint
+            : finished
+                ? _xoText
+                : _xoColor(turn);
+    final canPlay = !finished &&
+        !connectionLost &&
+        !botThinking &&
+        (!isNetworkGame || turn == localMark);
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F6FB),
+      backgroundColor: _xoBackground,
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: const Color(0xFFF8F6FB),
-        foregroundColor: const Color(0xFF4B4453),
+        backgroundColor: _xoBackground,
+        foregroundColor: Colors.white,
         centerTitle: true,
         title:
-            const Text('إكس أو', style: TextStyle(fontWeight: FontWeight.w800)),
+            const Text('إكس أو', style: TextStyle(fontWeight: FontWeight.w900)),
         actions: <Widget>[
           if (isHost && isNetworkGame && _iphoneUrl.startsWith('http'))
             IconButton(
@@ -495,189 +523,121 @@ class _XoGameScreenState extends State<XoGameScreen>
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
+            final wide = constraints.maxWidth > constraints.maxHeight * 1.3;
             final compact =
                 constraints.maxHeight < 620 || constraints.maxWidth < 350;
-            final padding = compact ? 10.0 : 14.0;
-            return Padding(
-              padding: EdgeInsets.fromLTRB(padding, 4, padding, padding),
-              child: Column(
-                children: <Widget>[
-                  Container(
-                    width: double.infinity,
-                    padding: EdgeInsets.symmetric(
-                        horizontal: 16, vertical: compact ? 10 : 14),
+            final pad = compact ? 10.0 : 16.0;
+            final panelWidth = (constraints.maxWidth * .41).clamp(140.0, 280.0);
+            final panel = _sidePanel(
+              compact: compact,
+              turn: turn,
+              accent: highlight,
+              finished: finished,
+            );
+            final board = Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: Container(
+                    padding: EdgeInsets.all(compact ? 7 : 11),
                     decoration: BoxDecoration(
-                        color: const Color(0xFFF8F6FB),
-                        borderRadius: BorderRadius.circular(24)),
-                    child: Column(
-                      children: <Widget>[
-                        Text(message,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                color: const Color(0xFF6D28D9),
-                                fontSize: compact ? 19 : 23,
-                                fontWeight: FontWeight.w900)),
-                        const SizedBox(height: 10),
-                        if (!isNetworkGame)
-                          Row(
-                            children: <Widget>[
-                              Expanded(
-                                  child: ChoiceChip(
-                                      label: const Text('ضد صديق'),
-                                      selected: !playVsBot,
-                                      onSelected: (_) {
-                                        GameFeedback.uiTap();
-                                        setState(() => playVsBot = false);
-                                        reset();
-                                      })),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                  child: ChoiceChip(
-                                      label: Text(
-                                          'ضد الكمبيوتر • ${settings.botDifficultyTextFor('xo')}'),
-                                      selected: playVsBot,
-                                      onSelected: (_) {
-                                        GameFeedback.uiTap();
-                                        setState(() => playVsBot = true);
-                                        reset();
-                                      })),
-                            ],
-                          )
-                        else
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 7),
-                            decoration: BoxDecoration(
-                                color: const Color(0xFFEDE9FE),
-                                borderRadius: BorderRadius.circular(16)),
-                            child: Text(
-                                isHost
-                                    ? 'أنت X • اللعب عبر الشبكة'
-                                    : 'أنت O • اللعب عبر الشبكة',
-                                style: const TextStyle(
-                                    color: Color(0xFF6D28D9),
-                                    fontWeight: FontWeight.w800)),
-                          ),
+                      color: const Color(0xFF111C32),
+                      borderRadius: BorderRadius.circular(25),
+                      border: Border.all(color: const Color(0xFF354761)),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF18253E), Color(0xFF101829)],
+                      ),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x80050812),
+                          blurRadius: 24,
+                          offset: Offset(0, 12),
+                        )
                       ],
                     ),
-                  ),
-                  SizedBox(height: compact ? 6 : 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: <Widget>[
-                      _ScorePill(
-                          label: 'X',
-                          value: xWins,
-                          color: const Color(0xFF6D28D9)),
-                      _ScorePill(
-                          label: playVsBot && !isNetworkGame ? '🤖' : 'O',
-                          value: oWins,
-                          color: const Color(0xFFF97316)),
-                      _ScorePill(
-                          label: 'تعادل',
-                          value: draws,
-                          color: const Color(0xFF64748B)),
-                    ],
-                  ),
-                  SizedBox(height: compact ? 8 : 12),
-                  Expanded(
-                    child: Center(
-                      child: AspectRatio(
-                        aspectRatio: 1,
-                        child: LayoutBuilder(
-                          builder: (context, boardConstraints) {
-                            final size = boardConstraints.maxWidth;
-                            return Stack(
-                              children: <Widget>[
-                                GridView.builder(
-                                  physics: const NeverScrollableScrollPhysics(),
-                                  itemCount: 9,
-                                  gridDelegate:
-                                      SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: 3,
-                                    crossAxisSpacing: compact ? 7 : 10,
-                                    mainAxisSpacing: compact ? 7 : 10,
-                                  ),
-                                  itemBuilder: (context, index) {
-                                    final cell = cells[index];
-                                    final value = cell == XoCell.empty
-                                        ? ''
-                                        : cell.name.toUpperCase();
-                                    final winning = winLine.contains(index);
-                                    return InkWell(
-                                      borderRadius: BorderRadius.circular(
-                                          compact ? 18 : 24),
-                                      onTap: () => tapCell(index),
-                                      child: AnimatedContainer(
-                                        duration:
-                                            const Duration(milliseconds: 180),
-                                        curve: Curves.easeOutCubic,
-                                        decoration: BoxDecoration(
-                                          color: value == 'X'
-                                              ? const Color(0xFFEDE9FE)
-                                              : value == 'O'
-                                                  ? const Color(0xFFFFEDD5)
-                                                  : Colors.white,
-                                          borderRadius: BorderRadius.circular(
-                                              compact ? 18 : 24),
-                                          border: Border.all(
-                                              color: winning
-                                                  ? const Color(0xFF10B981)
-                                                  : const Color(0xFFE9D5FF),
-                                              width: winning ? 4 : 2),
-                                          boxShadow: const <BoxShadow>[
-                                            BoxShadow(
-                                                color: Color(0x14000000),
-                                                blurRadius: 12,
-                                                offset: Offset(0, 5))
-                                          ],
-                                        ),
-                                        child: Center(
-                                          child: AnimatedScale(
-                                            duration: const Duration(
-                                                milliseconds: 220),
-                                            curve: Curves.elasticOut,
-                                            scale: value.isEmpty ? 0 : 1,
-                                            child: Text(value,
-                                                style: TextStyle(
-                                                    fontSize: compact ? 48 : 58,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: value == 'X'
-                                                        ? const Color(
-                                                            0xFF6D28D9)
-                                                        : const Color(
-                                                            0xFFF97316))),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                                if (winLine.isNotEmpty)
-                                  IgnorePointer(
-                                    child: AnimatedBuilder(
-                                      animation: lineController,
-                                      builder: (context, _) => CustomPaint(
-                                          size: Size.square(size),
-                                          painter: _XoWinLinePainter(
-                                              winLine, lineController.value)),
+                    child: LayoutBuilder(
+                      builder: (context, area) {
+                        final side = area.maxWidth;
+                        final gap = (side * .028).clamp(4.0, 11.0);
+                        final direction = Directionality.of(context);
+                        return Stack(
+                          children: [
+                            GridView.builder(
+                              padding: EdgeInsets.zero,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: 9,
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 3,
+                                crossAxisSpacing: gap,
+                                mainAxisSpacing: gap,
+                              ),
+                              itemBuilder: (context, index) {
+                                final value = cells[index];
+                                final playable =
+                                    canPlay && value == XoCell.empty;
+                                return _tile(index, value,
+                                    playable: playable,
+                                    winning: winLine.contains(index),
+                                    compact: compact);
+                              },
+                            ),
+                            if (winLine.isNotEmpty)
+                              IgnorePointer(
+                                child: AnimatedBuilder(
+                                  animation: lineController,
+                                  builder: (context, _) => CustomPaint(
+                                    size: Size.square(side),
+                                    painter: _XoWinLinePainter(
+                                      winLine,
+                                      MediaQuery.disableAnimationsOf(context)
+                                          ? 1
+                                          : lineController.value,
+                                      gap,
+                                      direction,
                                     ),
                                   ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
                     ),
                   ),
-                  if (connectionLost)
-                    const Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: Text('انقطع اتصال اللاعب الآخر',
-                            style: TextStyle(
-                                color: Colors.red,
-                                fontWeight: FontWeight.w800))),
-                ],
+                ),
+              ),
+            );
+            return DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(.42, -.63),
+                  radius: 1.2,
+                  colors: [Color(0xFF1E2140), _xoBackground],
+                ),
+              ),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(pad, 5, pad, pad),
+                child: wide
+                    ? Row(children: [
+                        SizedBox(
+                          width: panelWidth,
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: SizedBox(width: panelWidth, child: panel),
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: pad),
+                        board,
+                      ])
+                    : Column(children: [
+                        panel,
+                        SizedBox(height: compact ? 8 : 14),
+                        board,
+                      ]),
               ),
             );
           },
@@ -685,45 +645,312 @@ class _XoGameScreenState extends State<XoGameScreen>
       ),
     );
   }
+
+  Widget _sidePanel(
+      {required bool compact,
+      required XoCell turn,
+      required Color accent,
+      required bool finished}) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding:
+              EdgeInsets.symmetric(horizontal: 12, vertical: compact ? 8 : 11),
+          decoration: BoxDecoration(
+            color: const Color(0xFF172139),
+            borderRadius: BorderRadius.circular(19),
+            border: Border.all(color: accent.withAlpha(105)),
+          ),
+          child: Row(children: [
+            Container(
+              width: 29,
+              height: 29,
+              decoration: BoxDecoration(
+                color: accent.withAlpha(30),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                connectionLost
+                    ? Icons.link_off_rounded
+                    : winLine.isNotEmpty
+                        ? Icons.emoji_events_rounded
+                        : finished
+                            ? Icons.balance_rounded
+                            : turn == XoCell.x
+                                ? Icons.close_rounded
+                                : Icons.circle_outlined,
+                color: accent,
+                size: 19,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: compact ? 15 : 17,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ),
+        SizedBox(height: compact ? 6 : 10),
+        if (!isNetworkGame)
+          Row(children: [
+            Expanded(
+                child: _modeButton(
+              label: 'ضد صديق',
+              icon: Icons.people_alt_rounded,
+              bot: false,
+            )),
+            const SizedBox(width: 6),
+            Expanded(
+                child: _modeButton(
+              label: 'ضد الكمبيوتر',
+              icon: Icons.smart_toy_rounded,
+              bot: true,
+            )),
+          ])
+        else
+          Text(
+            isHost ? 'أنت X • اللعب عبر الشبكة' : 'أنت O • اللعب عبر الشبكة',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                color: _xoColor(localMark), fontWeight: FontWeight.w700),
+          ),
+        SizedBox(height: compact ? 7 : 11),
+        Row(children: [
+          Expanded(
+              child: _ScorePill(
+            label: 'X',
+            value: xWins,
+            color: _xoColor(XoCell.x),
+            active: turn == XoCell.x && !finished && !connectionLost,
+          )),
+          const SizedBox(width: 6),
+          Expanded(
+              child: _ScorePill(
+            label: 'تعادل',
+            value: draws,
+            color: _xoText,
+            active: finished && winLine.isEmpty,
+          )),
+          const SizedBox(width: 6),
+          Expanded(
+              child: _ScorePill(
+            label: 'O',
+            value: oWins,
+            color: _xoColor(XoCell.o),
+            active: turn == XoCell.o && !finished && !connectionLost,
+          )),
+        ]),
+      ],
+    );
+  }
+
+  Widget _modeButton(
+      {required String label, required IconData icon, required bool bot}) {
+    final selected = playVsBot == bot;
+    return Semantics(
+      selected: selected,
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: selected ? const Color(0xFFF5E9FF) : _xoText,
+          backgroundColor:
+              selected ? const Color(0xFF362956) : const Color(0xFF151E32),
+          side: BorderSide(
+              color:
+                  selected ? const Color(0xFFAB8DF3) : const Color(0xFF3B4963)),
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+          minimumSize: const Size(0, 44),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+        ),
+        onPressed: () {
+          if (selected) return;
+          GameFeedback.uiTap();
+          playVsBot = bot;
+          reset();
+        },
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, size: 14),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(label, textAlign: TextAlign.center),
+              if (bot && selected)
+                Text(settings.botDifficultyTextFor('xo'),
+                    style:
+                        const TextStyle(fontSize: 9, color: Color(0xFFE2CFFF))),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _tile(int index, XoCell value,
+      {required bool playable, required bool winning, required bool compact}) {
+    final empty = value == XoCell.empty;
+    final mark = empty ? '' : value.name.toUpperCase();
+    final tint = winning ? _xoMint : _xoColor(value);
+    final radius = BorderRadius.circular(compact ? 12 : 18);
+    final noMotion = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      key: ValueKey('xo-cell-$index'),
+      label: 'الصف ${index ~/ 3 + 1}، العمود ${index % 3 + 1}، '
+          '${empty ? 'فارغة' : mark}${winning ? '، ضمن خط الفوز' : ''}',
+      button: true,
+      enabled: playable,
+      onTap: playable ? () => tapCell(index) : null,
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.alphaBlend(
+                    tint.withAlpha(empty ? 10 : 55), const Color(0xFF283752)),
+                Color.alphaBlend(
+                    tint.withAlpha(empty ? 0 : 23), const Color(0xFF18243A)),
+              ],
+            ),
+            border: Border.all(
+              color: winning ? _xoMint : tint.withAlpha(empty ? 77 : 148),
+              width: winning ? 2.1 : 1.2,
+            ),
+          ),
+          child: InkWell(
+            borderRadius: radius,
+            onTap: playable ? () => tapCell(index) : null,
+            child: empty
+                ? Center(
+                    child: Container(
+                    width: 4,
+                    height: 4,
+                    decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0xFF7890AF)
+                            .withAlpha(playable ? 150 : 62)),
+                  ))
+                : Padding(
+                    padding: const EdgeInsets.all(9),
+                    child: Center(
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey(mark),
+                        tween: Tween(begin: .72, end: 1),
+                        duration: noMotion
+                            ? Duration.zero
+                            : const Duration(milliseconds: 215),
+                        curve: Curves.easeOutBack,
+                        builder: (context, scale, child) => Transform.scale(
+                          scale: scale,
+                          child: child,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(mark,
+                              style: TextStyle(
+                                height: 1,
+                                fontSize: 67,
+                                fontWeight: FontWeight.w900,
+                                color: _xoColor(value),
+                                shadows: [
+                                  Shadow(
+                                      color: _xoColor(value).withAlpha(110),
+                                      blurRadius: 14),
+                                  const Shadow(
+                                      color: Color(0xAA0B0F1D),
+                                      offset: Offset(0, 3),
+                                      blurRadius: 1),
+                                ],
+                              )),
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
 }
+
+const _xoBackground = Color(0xFF0C1323);
+const _xoText = Color(0xFFB5C4DD);
+const _xoMint = Color(0xFF7DF4C1);
+
+Color _xoColor(XoCell cell) => switch (cell) {
+      XoCell.x => const Color(0xFFC1A3FF),
+      XoCell.o => const Color(0xFFFFB468),
+      XoCell.empty => const Color(0xFF849DC0),
+    };
 
 class _ScorePill extends StatelessWidget {
   const _ScorePill(
-      {required this.label, required this.value, required this.color});
+      {required this.label,
+      required this.value,
+      required this.color,
+      required this.active});
   final String label;
   final int value;
   final Color color;
+  final bool active;
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
         decoration: BoxDecoration(
-            color: color.withAlpha(25),
-            borderRadius: BorderRadius.circular(14)),
-        child: Column(children: <Widget>[
+          color: Color.alphaBlend(
+              color.withAlpha(active ? 34 : 15), _xoBackground),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: color.withAlpha(active ? 175 : 64)),
+        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(label,
-              style: TextStyle(color: color, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 2),
-          Text(value.toString(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  color: color, fontWeight: FontWeight.w800, fontSize: 15)),
+                  color: color, fontWeight: FontWeight.w800, fontSize: 12)),
+          Text(value.toString(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 16)),
         ]),
       );
 }
 
 class _XoWinLinePainter extends CustomPainter {
-  const _XoWinLinePainter(this.line, this.progress);
+  const _XoWinLinePainter(this.line, this.progress, this.gap, this.direction);
   final List<int> line;
-  final double progress;
+  final double progress, gap;
+  final TextDirection direction;
+
   Offset _center(int index, Size size) {
-    final row = index ~/ 3, col = index % 3;
-    final gap = size.width * .026;
+    final row = index ~/ 3;
+    final col = direction == TextDirection.rtl ? 2 - index % 3 : index % 3;
     final cell = (size.width - gap * 2) / 3;
     return Offset(col * (cell + gap) + cell / 2, row * (cell + gap) + cell / 2);
   }
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (line.length != 3) return;
+    if (line.length != 3 || progress == 0) return;
     final start = _center(line.first, size), end = _center(line.last, size);
     final current =
         Offset.lerp(start, end, Curves.easeOutCubic.transform(progress))!;
@@ -731,12 +958,23 @@ class _XoWinLinePainter extends CustomPainter {
         start,
         current,
         Paint()
-          ..color = const Color(0xFF10B981)
-          ..strokeWidth = 8
+          ..color = const Color(0x8E45E6A4)
+          ..strokeWidth = 10
+          ..strokeCap = StrokeCap.round
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+    canvas.drawLine(
+        start,
+        current,
+        Paint()
+          ..color = _xoMint
+          ..strokeWidth = 3.2
           ..strokeCap = StrokeCap.round);
   }
 
   @override
   bool shouldRepaint(covariant _XoWinLinePainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.line != line;
+      oldDelegate.progress != progress ||
+      oldDelegate.line != line ||
+      oldDelegate.gap != gap ||
+      oldDelegate.direction != direction;
 }
