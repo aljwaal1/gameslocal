@@ -55,6 +55,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
   bool _goalForBottom = true;
   String goalEffect = '';
   Timer? _goalFlashTimer;
+  GameFeedbackCancellation _impactLifetime = GameFeedbackCancellation();
   StreamSubscription<NetworkMessage>? networkSub;
   int syncTick = 0;
   Size fieldSize = const Size(360, 720);
@@ -95,6 +96,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
 
   @override
   void dispose() {
+    _impactLifetime.cancel();
     _goalFlashTimer?.cancel();
     networkSub?.cancel();
     clock.dispose();
@@ -152,14 +154,14 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
     }
 
     const radius = .042;
-    var wallImpact = false;
+    var wallImpact = 0.0;
     void reflect(Offset inwardNormal) {
       final hit = HockeyPhysics.resolveWallCollision(
         velocity: _pixels(v),
         normal: inwardNormal,
       );
       v = _normalized(hit.velocity);
-      wallImpact = wallImpact || hit.struck;
+      wallImpact = max(wallImpact, hit.impactSpeed);
     }
 
     if (p.dx < radius || p.dx > 1 - radius) {
@@ -188,9 +190,10 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
     }
     // Position correction alone is silent. If both wall normals are hit in
     // this frame, emit one wall cue for the corner impact.
-    if (wallImpact && !_wallCueThisTick) {
+    if (wallImpact > 0 && !_wallCueThisTick) {
       _wallCueThisTick = true;
-      GameFeedback.move(GameAudioTheme.hockey);
+      GameFeedback.hockeyImpact(
+          HockeyImpactSurface.rail, wallImpact, _impactLifetime);
     }
 
     final lower = _collide(bottom, p, bottomVelocity, bottomContact, v);
@@ -232,7 +235,10 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
         paddleVelocity: _pixels(paddleSpeed),
         combinedRadius: HockeyPhysics.paddlePuckRadius(fieldSize),
         wasTouching: wasTouching);
-    if (hit.struck) GameFeedback.capture(GameAudioTheme.hockey);
+    if (hit.struck) {
+      GameFeedback.hockeyImpact(
+          HockeyImpactSurface.mallet, hit.impactSpeed, _impactLifetime);
+    }
     return (
       position: _normalized(hit.position),
       velocity: _normalized(hit.velocity),
@@ -247,7 +253,10 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
         puckVelocity: _pixels(current),
         postPosition: _pixels(post),
         combinedRadius: fieldSize.width * .064);
-    if (hit.struck) GameFeedback.post(GameAudioTheme.hockey);
+    if (hit.struck) {
+      GameFeedback.hockeyImpact(
+          HockeyImpactSurface.post, hit.impactSpeed, _impactLifetime);
+    }
     return (
       position: _normalized(hit.position),
       velocity: _normalized(hit.velocity)
@@ -313,11 +322,14 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
         bottomScore = nextBottom;
         topScore = nextTop;
         playing = m.payload['playing'] != false;
-        if (scoreReset) _clearGoalFlash();
+        if (scoreReset) {
+          _renewImpactLifetime();
+          _clearGoalFlash();
+        }
         if (scored) _showGoalFlash(localScored);
       });
       if (scored) {
-        GameFeedback.goal(GameAudioTheme.hockey);
+        GameFeedback.goal(GameAudioTheme.hockey, _impactLifetime);
       }
     }
   }
@@ -343,7 +355,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
   }
 
   void _goal(bool human) {
-    GameFeedback.goal(GameAudioTheme.hockey);
+    GameFeedback.goal(GameAudioTheme.hockey, _impactLifetime);
     _showGoalFlash(human);
     if (bottomScore >= 5 || topScore >= 5) playing = false;
     setState(() {
@@ -359,12 +371,18 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
     if (isNetworkGame && isHost) _sendState();
   }
 
+  void _renewImpactLifetime() {
+    _impactLifetime.cancel();
+    _impactLifetime = GameFeedbackCancellation();
+  }
+
   void _reset({bool send = true}) {
     if (isNetworkGame && !isHost && send) {
       widget.networkCore?.sendMove(<String, dynamic>{'action': 'hockey_reset'},
           senderId: localPlayerId);
       return;
     }
+    _renewImpactLifetime();
     setState(() {
       _clearGoalFlash();
       bottomScore = 0;

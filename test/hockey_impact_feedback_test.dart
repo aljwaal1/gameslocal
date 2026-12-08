@@ -14,6 +14,8 @@ void main() {
     settings.vibrationEnabled = true;
     final haptics = <Object?>[];
     final audio = <String>[];
+    final volumes = <double>[];
+    final pendingVolumes = <String, double>{};
     final waves = <Uint8List>[];
     final playingChannels = <String>[];
     final eventChannels = <MethodChannel>[];
@@ -25,7 +27,7 @@ void main() {
     messenger.setMockMethodCallHandler(audioGlobal, (_) async => null);
     messenger.setMockMethodCallHandler(audioGlobalEvents, (_) async => null);
     messenger.setMockMethodCallHandler(audioPlayer, (call) async {
-      final id = (call.arguments as Map)['playerId'];
+      final id = (call.arguments as Map)['playerId'] as String;
       final eventName = 'xyz.luan/audioplayers/events/$id';
       if (call.method == 'create') {
         final channel = MethodChannel(eventName);
@@ -33,7 +35,13 @@ void main() {
         messenger.setMockMethodCallHandler(channel, (_) async => null);
       }
       audio.add(call.method);
-      if (call.method == 'resume') playingChannels.add(eventName);
+      if (call.method == 'setVolume') {
+        pendingVolumes[id] = (call.arguments as Map)['volume'] as double;
+      }
+      if (call.method == 'resume') {
+        playingChannels.add(eventName);
+        volumes.add(pendingVolumes[id]!);
+      }
       if (call.method == 'setSourceBytes') {
         final bytes = (call.arguments as Map)['bytes'] as Uint8List;
         waves.add(bytes);
@@ -103,6 +111,23 @@ void main() {
     expect(waves, hasLength(2));
     expect(waves.first, isNot(orderedEquals(waves.last)));
     expect(audio.where((method) => method == 'resume'), hasLength(2));
+
+    final hardWallVolume = volumes.first;
+    // At the same wall a slower approach still bounces, but should sound
+    // substantially quieter. Strong tangential movement itself is not a hit.
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 85)));
+    state.puck = const Offset(.042, .50);
+    state.velocity = const Offset(-.10, .45);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect((state.velocity as Offset).dx, greaterThan(0));
+    expect(volumes, hasLength(3));
+    expect(volumes.last, lessThan(hardWallVolume * .75));
+    expect(haptics, hasLength(3));
 
     for (final eventName in playingChannels) {
       messenger.handlePlatformMessage(

@@ -30,12 +30,16 @@ class HockeyCollisionResult {
     required this.velocity,
     required this.contact,
     this.struck = false,
+    this.impactSpeed = 0,
   });
 
   final Offset position;
   final Offset velocity;
   final bool contact;
   final bool struck;
+
+  /// Incoming normal speed in pixels/second; tangential motion is silent.
+  final double impactSpeed;
 }
 
 /// Contact calculations use logical pixels throughout, independent of aspect.
@@ -136,7 +140,8 @@ class HockeyPhysics {
         position: position,
         velocity: limitVelocity(result),
         contact: true,
-        struck: true);
+        struck: true,
+        impactSpeed: -approach);
   }
 
   static HockeyCollisionResult resolvePostCollision({
@@ -164,7 +169,8 @@ class HockeyPhysics {
         restitution: restitution,
       ).velocity;
 
-  static ({Offset velocity, bool struck}) resolveWallCollision({
+  static ({Offset velocity, bool struck, double impactSpeed})
+      resolveWallCollision({
     required Offset velocity,
     required Offset normal,
     double restitution = .94,
@@ -172,16 +178,18 @@ class HockeyPhysics {
     final current = limitVelocity(velocity);
     final length = normal.distance;
     if (!length.isFinite || length < 1e-8) {
-      return (velocity: current, struck: false);
+      return (velocity: current, struck: false, impactSpeed: 0.0);
     }
     final n = normal / length;
     final approach = _dot(current, n);
-    if (approach >= 0) return (velocity: current, struck: false);
+    if (approach >= 0)
+      return (velocity: current, struck: false, impactSpeed: 0.0);
     return (
       velocity: limitVelocity(
         current - n * ((1 + restitution.clamp(0.0, 1.0)) * approach),
       ),
       struck: true,
+      impactSpeed: -approach,
     );
   }
 

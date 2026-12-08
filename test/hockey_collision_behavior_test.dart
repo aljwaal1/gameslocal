@@ -24,6 +24,7 @@ void main() {
     expect(hit.velocity.dy, closeTo(90, 1e-8));
     expect(hit.position, const Offset(0, 41));
     expect(hit.struck, isTrue);
+    expect(hit.impactSpeed, 100);
   });
   test('moving paddle transfers only 65 percent of its normal speed', () {
     final hit = collide(
@@ -32,11 +33,13 @@ void main() {
     );
     expect(hit.velocity.dx, closeTo(60, 1e-8));
     expect(hit.velocity.dy, closeTo(220, 1e-8));
+    expect(hit.impactSpeed, 300);
   });
   test('separating and repeated contacts never inject another impulse', () {
     final separating = collide(velocity: const Offset(0, 100));
     expect(separating.velocity, const Offset(0, 100));
     expect(separating.struck, isFalse);
+    expect(separating.impactSpeed, 0);
     var hit = collide();
     for (var i = 0; i < 100; i++) {
       hit = collide(

@@ -94,6 +94,8 @@ class _GameFeedbackBoundaryState extends State<GameFeedbackBoundary>
   Widget build(BuildContext context) => widget.child;
 }
 
+enum HockeyImpactSurface { rail, mallet, post }
+
 class GameFeedback {
   static final AppSettingsController _settings = AppSettingsController.instance;
   static final List<AudioPlayer> _players = List<AudioPlayer>.generate(
@@ -179,6 +181,47 @@ class GameFeedback {
         haptic: HapticFeedback.mediumImpact,
         volume: .64,
       );
+
+  /// Use the actual closing normal speed, not a constant volume or the
+  /// outward speed after the energy cap. The three materials keep their cues.
+  static Future<void> hockeyImpact(
+    HockeyImpactSurface surface,
+    double impactSpeed,
+    GameFeedbackCancellation lifetime,
+  ) {
+    if (!impactSpeed.isFinite || impactSpeed <= 0) return Future<void>.value();
+    final strength = math.sqrt((impactSpeed / 520).clamp(0.0, 1.0));
+    final (sound, quiet, loud, haptic) = switch (surface) {
+      HockeyImpactSurface.rail => (
+          GameSound.move,
+          .09,
+          .66,
+          HapticFeedback.lightImpact
+        ),
+      HockeyImpactSurface.mallet => (
+          GameSound.capture,
+          .13,
+          .80,
+          HapticFeedback.mediumImpact
+        ),
+      HockeyImpactSurface.post => (
+          GameSound.post,
+          .12,
+          .74,
+          HapticFeedback.heavyImpact
+        ),
+    };
+    return _emit(
+      sound,
+      theme: GameAudioTheme.hockey,
+      cancellation: lifetime,
+      haptic: haptic,
+      volume: quiet + (loud - quiet) * strength,
+      // Deliberately retain per-material cadence with an owned lifetime.
+      minInterval: const Duration(milliseconds: 45),
+      throttleOwnedSound: true,
+    );
+  }
 
   /// Short plane cues follow simulation events, with an owned round lifetime.
   static Future<void> planeShot(GameFeedbackCancellation lifetime) => _emit(
@@ -307,12 +350,13 @@ class GameFeedback {
     bool vibration = true,
     double volume = .35,
     Duration minInterval = const Duration(milliseconds: 70),
+    bool throttleOwnedSound = false,
   }) async {
     if (!_foreground || (cancellation?.isCancelled ?? false)) return;
     final now = DateTime.now();
     final cacheKey = '${theme.name}:${sound.name}';
     final previous = _lastPlayed[cacheKey];
-    if (cancellation == null &&
+    if ((cancellation == null || throttleOwnedSound) &&
         previous != null &&
         now.difference(previous) < minInterval) {
       return;
