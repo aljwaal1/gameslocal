@@ -56,12 +56,11 @@ class AppThemeFactory {
       ),
       titleLarge: TextStyle(
         color: AppColors.ink,
+        fontSize: 20,
         fontWeight: FontWeight.w900,
+        letterSpacing: -.15,
       ),
-      titleMedium: TextStyle(
-        color: AppColors.ink,
-        fontWeight: FontWeight.w800,
-      ),
+      titleMedium: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w800),
       bodyLarge: TextStyle(
         color: AppColors.inkSoft,
         fontWeight: FontWeight.w600,
@@ -90,14 +89,7 @@ class AppThemeFactory {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         toolbarHeight: 60,
-        iconTheme: IconThemeData(color: AppColors.inkSoft, size: 24),
-        actionsIconTheme: IconThemeData(color: AppColors.inkSoft, size: 24),
-        titleTextStyle: TextStyle(
-          color: AppColors.ink,
-          fontSize: 20,
-          fontWeight: FontWeight.w900,
-          letterSpacing: -.15,
-        ),
+        // Let each game AppBar set a foreground that matches its surface.
       ),
       cardTheme: CardThemeData(
         elevation: 0,
@@ -156,8 +148,9 @@ class AppThemeFactory {
         style: TextButton.styleFrom(
           foregroundColor: AppColors.primaryDark,
           textStyle: const TextStyle(fontWeight: FontWeight.w900),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
@@ -175,8 +168,10 @@ class AppThemeFactory {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Colors.white,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
         hintStyle: const TextStyle(
           color: AppColors.muted,
           fontWeight: FontWeight.w600,
@@ -195,8 +190,10 @@ class AppThemeFactory {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(17),
-          borderSide:
-              const BorderSide(color: AppColors.primaryBright, width: 2),
+          borderSide: const BorderSide(
+            color: AppColors.primaryBright,
+            width: 2,
+          ),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(17),
@@ -268,4 +265,24 @@ class AppThemeFactory {
       ),
     );
   }
+}
+
+/// Shared lobby accents, kept dark enough for white glyphs and colored text.
+abstract final class GameCardPalette {
+  static Color accentFor(String id) => switch (id) {
+        'football_penalties' => const Color(0xFF087541),
+        'xo' => const Color(0xFFBE2E56),
+        'checkers' => const Color(0xFF08766A),
+        'domino' => const Color(0xFF9B4B07),
+        'chess' => const Color(0xFF484A82),
+        'cards' => const Color(0xFF9D2769),
+        'hand51' => const Color(0xFF8B3052),
+        'air_hockey' => const Color(0xFF036B9D),
+        'fuel_plane' => const Color(0xFFA53A34),
+        'retro_road' => const Color(0xFF2954CD),
+        'name_animal_object' => const Color(0xFF7040A9),
+        'sheikh_beard' => const Color(0xFF7F375F),
+        'dots_boxes' => const Color(0xFF13717D),
+        _ => AppColors.secondary,
+      };
 }

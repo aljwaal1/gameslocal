@@ -14,6 +14,7 @@ void main() {
     settings.vibrationEnabled = true;
     final haptics = <Object?>[];
     final audio = <String>[];
+    final waves = <Uint8List>[];
     final playingChannels = <String>[];
     final eventChannels = <MethodChannel>[];
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -34,6 +35,8 @@ void main() {
       audio.add(call.method);
       if (call.method == 'resume') playingChannels.add(eventName);
       if (call.method == 'setSourceBytes') {
+        final bytes = (call.arguments as Map)['bytes'] as Uint8List;
+        waves.add(bytes);
         messenger.handlePlatformMessage(
           eventName,
           const StandardMethodCodec().encodeSuccessEnvelope(
@@ -88,6 +91,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
     expect(haptics, hasLength(1));
     expect(audio.where((method) => method == 'resume'), hasLength(1));
+    // The centered incoming disc strikes the stationary lower mallet once.
+    state.bottom = const Offset(.5, .76);
+    final height = (state.fieldSize as Size).height;
+    final radius = (state.fieldSize as Size).width * .108;
+    state.puck = Offset(.5, .76 - (radius + .6) / height);
+    state.velocity = const Offset(0, .32);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect((state.velocity as Offset).dy, lessThan(0));
+    expect(waves, hasLength(2));
+    expect(waves.first, isNot(orderedEquals(waves.last)));
+    expect(audio.where((method) => method == 'resume'), hasLength(2));
+
     for (final eventName in playingChannels) {
       messenger.handlePlatformMessage(
         eventName,

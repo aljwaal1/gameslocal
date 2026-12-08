@@ -66,6 +66,7 @@ void main() {
     final guest = _Guest();
     await tester
         .pumpWidget(MaterialApp(home: AirHockeyGameScreen(networkCore: guest)));
+    expect(find.byTooltip('سرعة المباراة'), findsNothing);
     guest.syncScore(host: 1, guest: 0);
     await tester.pump();
     expect(find.text('هدف للخصم!'), findsOneWidget);

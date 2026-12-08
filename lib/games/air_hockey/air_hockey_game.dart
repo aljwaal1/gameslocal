@@ -9,12 +9,22 @@ import '../../core/network/network_message.dart';
 import 'hockey_physics.dart';
 import 'hockey_bot_controller.dart';
 
-const _homeIce = Color(0xFF70E8FF);
-const _awayIce = Color(0xFFFFA4CB);
+const _homeIce = Color(0xFF42F3D4);
+const _awayIce = Color(0xFFFF81BA);
 const _inkIce = Color(0xFF0B1A2C);
 const _goalLeft = .31;
 const _goalRight = .69;
 const _goalPostDepth = .035;
+
+enum _HockeyPace {
+  calm(.8, 'هادئة · ٨٠٪'),
+  standard(1, 'عادية · ١٠٠٪'),
+  fast(1.2, 'سريعة · ١٢٠٪');
+
+  const _HockeyPace(this.rate, this.label);
+  final double rate;
+  final String label;
+}
 
 class AirHockeyGameScreen extends StatefulWidget {
   const AirHockeyGameScreen({super.key, this.networkCore});
@@ -39,6 +49,8 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       playing = true,
       bottomContact = false,
       topContact = false;
+  _HockeyPace _pace = _HockeyPace.standard;
+  bool _wallCueThisTick = false;
   bool goalFlash = false;
   bool _goalForBottom = true;
   String goalEffect = '';
@@ -54,8 +66,11 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       HockeyGeometry.velocityToPixels(value, fieldSize);
   Offset _normalized(Offset value) =>
       HockeyGeometry.velocityToNormalized(value, fieldSize);
-  Offset _limitPuck(Offset value) =>
-      _normalized(HockeyPhysics.limitVelocity(_pixels(value)));
+  Offset _limitPuck(Offset value) {
+    final playbackSpeed = isNetworkGame ? 1.0 : max(1.0, _pace.rate);
+    return _normalized(_limit(HockeyPhysics.limitVelocity(_pixels(value)),
+        HockeyPhysics.maximumPuckSpeed / playbackSpeed));
+  }
 
   void _resetBot() {
     botState = HockeyBotState.initial(_pixels(top));
@@ -95,9 +110,24 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
     final previous = lastMicros;
     lastMicros = now;
     if (previous == null || now <= previous) return;
-    final dt = min((now - previous) / 1000000, .034);
+    final time = min((now - previous) / 1000000, .034);
+    final dt = isNetworkGame ? time : time * _pace.rate;
+    final steps = max(1, (dt * 120).ceil());
+    _wallCueThisTick = false;
+    for (var step = 0; step < steps; step++) {
+      if (_advanceStep(dt / steps)) return;
+    }
+    setState(() {});
+    if (isNetworkGame && isHost && ++syncTick % 2 == 0) _sendState();
+  }
+
+  /// Returns true if the point ended. Substeps bound puck travel to 7.5
+  /// logical pixels per collision check even in the faster local mode.
+  bool _advanceStep(double dt) {
     final advanced = HockeyPhysics.advancePuck(
-        position: _pixels(puck), velocity: _pixels(velocity), dt: dt);
+        position: _pixels(puck),
+        velocity: _pixels(_limitPuck(velocity)),
+        dt: dt);
     var p = _normalized(advanced.position);
     var v = _normalized(advanced.velocity * pow(.997, dt * 60).toDouble());
 
@@ -136,7 +166,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       reflect(Offset(p.dx < radius ? 1 : -1, 0));
       p = Offset(p.dx.clamp(radius, 1 - radius), p.dy);
     }
-    final inGoal = p.dx > _goalLeft && p.dx < _goalRight;
+
     for (final post in const [
       Offset(_goalLeft, _goalPostDepth),
       Offset(_goalRight, _goalPostDepth),
@@ -147,6 +177,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       p = hit.position;
       v = hit.velocity;
     }
+    final inGoal = p.dx > _goalLeft && p.dx < _goalRight;
     if (!inGoal && p.dy < radius) {
       reflect(const Offset(0, 1));
       p = Offset(p.dx, radius);
@@ -157,7 +188,10 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
     }
     // Position correction alone is silent. If both wall normals are hit in
     // this frame, emit one wall cue for the corner impact.
-    if (wallImpact) GameFeedback.move(GameAudioTheme.hockey);
+    if (wallImpact && !_wallCueThisTick) {
+      _wallCueThisTick = true;
+      GameFeedback.move(GameAudioTheme.hockey);
+    }
 
     final lower = _collide(bottom, p, bottomVelocity, bottomContact, v);
     p = lower.position;
@@ -172,22 +206,21 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
     bottomVelocity = Offset.zero;
     if (!botMode) topVelocity = Offset.zero;
 
-    if (p.dy < -.05 && inGoal) {
+    final crossedGoalMouth = p.dx > _goalLeft && p.dx < _goalRight;
+    if (p.dy < -.05 && crossedGoalMouth) {
       bottomScore++;
       _goal(true);
-      return;
+      return true;
     }
-    if (p.dy > 1.05 && inGoal) {
+    if (p.dy > 1.05 && crossedGoalMouth) {
       topScore++;
       _goal(false);
-      return;
+      return true;
     }
 
-    setState(() {
-      puck = p;
-      velocity = _limitPuck(v);
-    });
-    if (isNetworkGame && isHost && ++syncTick % 2 == 0) _sendState();
+    puck = p;
+    velocity = _limitPuck(v);
+    return false;
   }
 
   ({Offset position, Offset velocity, bool contact}) _collide(Offset paddle,
@@ -589,6 +622,22 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
             backgroundColor: const Color(0xFF061321),
             foregroundColor: Colors.white,
             actions: [
+              if (!isNetworkGame)
+                PopupMenuButton<_HockeyPace>(
+                  tooltip: 'سرعة المباراة',
+                  icon: Icon(Icons.speed_rounded,
+                      color: _pace == _HockeyPace.standard
+                          ? Colors.white
+                          : _homeIce),
+                  onSelected: (pace) => setState(() => _pace = pace),
+                  itemBuilder: (context) => _HockeyPace.values
+                      .map((pace) => CheckedPopupMenuItem(
+                            value: pace,
+                            checked: _pace == pace,
+                            child: Text(pace.label),
+                          ))
+                      .toList(),
+                ),
               IconButton(
                   onPressed: _reset,
                   tooltip: 'إعادة المباراة',
@@ -687,11 +736,11 @@ class _HockeyPainter extends CustomPainter {
           end: Alignment.bottomCenter,
           stops: [0, .18, .50, .82, 1],
           colors: [
-            Color(0xFF301D32),
+            Color(0xFF3C2040),
             Color(0xFF17263C),
-            Color(0xFF213D55),
+            Color(0xFF18334E),
             Color(0xFF162D48),
-            Color(0xFF0F3552),
+            Color(0xFF094443),
           ],
         ).createShader(rect),
     );
@@ -703,7 +752,7 @@ class _HockeyPainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFFA65D87), Color(0xFF577994), Color(0xFF3989AD)],
+          colors: [_awayIce, Color(0xFF5B749B), _homeIce],
         ).createShader(rect),
     );
 

@@ -12,15 +12,19 @@ void main() {
   test('drive pace integrates over elapsed seconds, with a bounded catch-up',
       () {
     final slowerFrames = RoadSpeedControl(), fasterFrames = RoadSpeedControl();
+    var slowerTravel = 0.0, fasterTravel = 0.0;
     for (var i = 0; i < 10; i++) {
       slowerFrames.step(
           seconds: .03, racePace: .008, throttle: true, brake: false);
+      slowerTravel += .03 * slowerFrames.travelPace;
     }
     for (var i = 0; i < 20; i++) {
       fasterFrames.step(
           seconds: .015, racePace: .008, throttle: true, brake: false);
+      fasterTravel += .015 * fasterFrames.travelPace;
     }
     expect(fasterFrames.pace, closeTo(slowerFrames.pace, .000001));
+    expect(fasterTravel, closeTo(slowerTravel, 1e-10));
     final prior = fasterFrames.pace;
     fasterFrames.step(
         seconds: double.nan, racePace: .008, throttle: false, brake: true);
@@ -28,6 +32,35 @@ void main() {
     fasterFrames.step(
         seconds: 10, racePace: .008, throttle: false, brake: true);
     expect(fasterFrames.pace, greaterThan(RoadSpeedControl.brakePace));
+  });
+
+  test('solo cruise profiles stay distinct, bounded, and retain pedal priority',
+      () {
+    double settled(RoadCruiseProfile profile,
+        {bool throttle = false, bool brake = false}) {
+      final control = RoadSpeedControl();
+      for (var i = 0; i < 60; i++) {
+        control.step(
+            seconds: .03,
+            racePace: .012,
+            throttle: throttle,
+            brake: brake,
+            profile: profile);
+      }
+      return control.pace;
+    }
+
+    final slow = settled(RoadCruiseProfile.relaxed);
+    final standard = settled(RoadCruiseProfile.standard);
+    final fast = settled(RoadCruiseProfile.sport);
+    expect(slow, lessThan(standard * .85));
+    expect(fast, greaterThan(standard * 1.1));
+    expect(settled(RoadCruiseProfile.sport, throttle: true),
+        inInclusiveRange(fast, RoadSpeedControl.maxPace));
+    expect(settled(RoadCruiseProfile.sport, throttle: true, brake: true),
+        closeTo(RoadSpeedControl.brakePace, .00001));
+    expect(RoadSpeedControl.engineRate(RoadSpeedControl.maxPace),
+        greaterThan(RoadSpeedControl.engineRate(.019)));
   });
 
   testWidgets('solo controls accelerate, brake, steer and rev the engine',
@@ -166,6 +199,30 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
     await advance();
     expect(state.speed, closeTo(cruise, .001));
+    await tester.tap(find.byKey(const ValueKey('road-cruise-profile')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+    await tester.tap(find.byWidgetPredicate(
+      (widget) =>
+          widget is CheckedPopupMenuItem<RoadCruiseProfile> &&
+          widget.value == RoadCruiseProfile.sport,
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+    await advance();
+    expect(state.speed, greaterThan(cruise * 1.1));
+    await tester.tap(find.byKey(const ValueKey('road-cruise-profile')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+    await tester.tap(find.byWidgetPredicate(
+      (widget) =>
+          widget is CheckedPopupMenuItem<RoadCruiseProfile> &&
+          widget.value == RoadCruiseProfile.relaxed,
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+    await advance();
+    expect(state.speed, lessThan(cruise));
     await tester.tap(find.text('يمين'));
     await advance();
     expect(state.playerX, greaterThan(.58));

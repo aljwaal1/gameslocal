@@ -71,18 +71,18 @@ class RoadScenePainter extends CustomPainter {
   }
 
   static const _palette = [
-    Color(0xFFEA665D),
-    Color(0xFFF1CC65),
-    Color(0xFF71C49A),
-    Color(0xFFB29CDE),
+    Color(0xFFF25451),
+    Color(0xFFF7C952),
+    Color(0xFF57D5A2),
+    Color(0xFFB694F4),
     Color(0xFFF9A96C),
   ];
 
   void _landscape(Canvas c, RoadSceneGeometry g, Rect bounds) {
     final s = g.size;
     final sky = switch (weather) {
-      RoadSceneWeather.day => const [Color(0xFF82BED1), Color(0xFFE5EEE5)],
-      RoadSceneWeather.sunset => const [Color(0xFF686F96), Color(0xFFF3BE95)],
+      RoadSceneWeather.day => const [Color(0xFF53B9DB), Color(0xFFD3F4EC)],
+      RoadSceneWeather.sunset => const [Color(0xFF674D91), Color(0xFFFFBC78)],
       RoadSceneWeather.night => const [Color(0xFF111F36), Color(0xFF42536D)],
       RoadSceneWeather.fog => const [Color(0xFFA9BEC6), Color(0xFFD8E1DF)],
       RoadSceneWeather.snow => const [Color(0xFFADC8D9), Color(0xFFE8F0F2)],
@@ -158,7 +158,7 @@ class RoadScenePainter extends CustomPainter {
         ? const Color(0xFFD8E4E7)
         : dark
             ? const Color(0xFF263D39)
-            : const Color(0xFF6F9677);
+            : const Color(0xFF508D61);
     c.drawRect(
       Rect.fromLTWH(0, s.height * RoadSceneGeometry.horizon, s.width, s.height),
       Paint()

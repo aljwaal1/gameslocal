@@ -390,11 +390,16 @@ class GameFeedback {
         }
       } else if (theme == GameAudioTheme.hockey) {
         switch (sound) {
+          // The hollow mallet strike should not sound like the thinner rail.
           case GameSound.capture:
+            value = transient(t, 0, .027, 1.06) +
+                note(t, 570, .078) * .62 +
+                note(t, 1120, .052) * .43;
+            break;
           case GameSound.move:
-            value = transient(t, 0, .032, .88) +
-                note(t, 1760, duration) * .34 +
-                note(t, 260, duration) * .18;
+            value = transient(t, 0, .025, .62) +
+                note(t, 1490, .062) * .33 +
+                note(t, 2010, .043) * .22;
             break;
           case GameSound.post:
             value = transient(t, 0, .050, .96) + note(t, 2480, duration) * .62;

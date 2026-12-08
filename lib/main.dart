@@ -337,9 +337,12 @@ class HomeScreen extends StatelessWidget {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
               sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 340,
-                  mainAxisExtent: 202,
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 412,
+                  mainAxisExtent: 202 +
+                      (MediaQuery.textScalerOf(context).scale(16) - 16)
+                              .clamp(0.0, 24.0) *
+                          6,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
                 ),
@@ -569,14 +572,15 @@ class _FeaturePill extends StatelessWidget {
         children: <Widget>[
           Icon(icon, color: Colors.white, size: 16),
           const SizedBox(width: 6),
-          Text(
+          Flexible(
+              child: Text(
             label,
             style: const TextStyle(
               color: Colors.white,
               fontSize: 11.5,
               fontWeight: FontWeight.w800,
             ),
-          ),
+          )),
         ],
       ),
     );
@@ -842,7 +846,7 @@ class _GameCard extends StatelessWidget {
   String get releaseLabel => experimental ? 'تجريبية' : 'جاهزة';
 
   Color get releaseColor =>
-      experimental ? const Color(0xFFD97706) : AppColors.success;
+      experimental ? const Color(0xFF854D0E) : AppColors.success;
 
   IconData get icon {
     switch (game.id) {
@@ -876,43 +880,15 @@ class _GameCard extends StatelessWidget {
     }
   }
 
-  Color get color {
-    switch (game.id) {
-      case 'football_penalties':
-        return const Color(0xFF087A46);
-      case 'xo':
-        return const Color(0xFFD9485F);
-      case 'checkers':
-        return AppColors.primary;
-      case 'domino':
-        return const Color(0xFFD97706);
-      case 'chess':
-        return const Color(0xFF334155);
-      case 'cards':
-      case 'hand51':
-        return const Color(0xFFB42358);
-      case 'air_hockey':
-        return const Color(0xFF0284C7);
-      case 'fuel_plane':
-        return const Color(0xFFE53935);
-      case 'retro_road':
-        return const Color(0xFF2563EB);
-      case 'name_animal_object':
-        return AppColors.secondary;
-      case 'sheikh_beard':
-        return const Color(0xFF7C3AED);
-      case 'dots_boxes':
-        return AppColors.cyan;
-      default:
-        return AppColors.secondary;
-    }
-  }
+  Color get color => GameCardPalette.accentFor(game.id);
 
-  String get connectionLabel {
-    if (game.id == 'chess') return 'محلي';
-    if (usesGameRoom) return 'محلي / شبكة';
-    return 'محلي';
-  }
+  String get connectionLabel => game.capabilities.lan ||
+          game.capabilities.internet ||
+          game.capabilities.browser
+      ? (game.capabilities.sameDevice || game.capabilities.robot
+          ? 'محلي / شبكة'
+          : 'شبكة')
+      : 'محلي';
 
   void _open(BuildContext context) {
     GameFeedback.tap();
@@ -943,9 +919,16 @@ class _GameCard extends StatelessWidget {
           child: Ink(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: Colors.white,
+              gradient: LinearGradient(
+                begin: AlignmentDirectional.topStart,
+                end: AlignmentDirectional.bottomEnd,
+                colors: [
+                  Color.alphaBlend(color.withValues(alpha: .075), Colors.white),
+                  Colors.white,
+                ],
+              ),
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: AppColors.hairline),
+              border: Border.all(color: color.withValues(alpha: .24)),
               boxShadow: const <BoxShadow>[
                 BoxShadow(
                   color: Color(0x160F172A),
@@ -965,9 +948,12 @@ class _GameCard extends StatelessWidget {
                       height: 52,
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
-                          begin: Alignment.topRight,
-                          end: Alignment.bottomLeft,
-                          colors: <Color>[color, color.withOpacity(.68)],
+                          begin: AlignmentDirectional.topStart,
+                          end: AlignmentDirectional.bottomEnd,
+                          colors: [
+                            color,
+                            Color.lerp(color, AppColors.navy, .40)!,
+                          ],
                         ),
                         borderRadius: BorderRadius.circular(18),
                         boxShadow: <BoxShadow>[
@@ -1021,7 +1007,7 @@ class _GameCard extends StatelessWidget {
                 const SizedBox(height: 12),
                 Text(
                   game.name,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: AppColors.ink,

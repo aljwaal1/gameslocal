@@ -53,6 +53,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
   bool _foreground = true;
   final _steering = RoadSteeringMotion(response: 24);
   final _pace = RoadSpeedControl();
+  var _cruiseProfile = RoadCruiseProfile.standard;
   final _keyboardPedals = <bool>{};
   final _pedalPointers = <bool, int>{};
   final _pedalPulses = <bool, Timer>{};
@@ -250,9 +251,11 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
         racePace: _trafficSpeed,
         throttle: _pedalDown(false),
         brake: _pedalDown(true),
+        profile: _cruiseProfile,
       );
     }
-    final worldStep = isNetworkGame ? step : step * (speed / _trafficSpeed);
+    final worldStep =
+        isNetworkGame ? step : step * (_pace.travelPace / _trafficSpeed);
     tickCarry += worldStep;
     final wholeTicks = tickCarry.floor();
     tickCarry -= wholeTicks;
@@ -285,8 +288,9 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       );
     }
 
+    final travel = (isNetworkGame ? speed : _pace.travelPace) * step;
     for (final car in cars) {
-      car.y += speed * car.factor * step;
+      car.y += travel * car.factor;
     }
     var soloCollision = false;
     if (!isNetworkGame) {
@@ -296,7 +300,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
         onSegment: (x0, x1, t0, t1) {
           if (soloCollision) return;
           soloCollision = cars.any((car) {
-            final movement = speed * car.factor * step;
+            final movement = travel * car.factor;
             return roadContactDuring(
               previousPlayerX: x0,
               playerX: x1,
@@ -637,8 +641,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
                     children: [
                       _stat('النقاط', score),
                       _stat('اليوم', day),
-                      if (!isNetworkGame)
-                        _stat('السرعة', (speed * 10000).round()),
+                      if (!isNetworkGame) _cruiseControl(),
                       _stat('الأفضل', best),
                     ],
                   ),
@@ -798,7 +801,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
                                                 : 'نقاطك: $score')
                                             : (isNetworkGame
                                                 ? 'سباق مباشر: تجنب السيارات وابقَ آخر سيارة'
-                                                : 'اضغط مطولًا على التسارع أو الفرامل. تجاوز 40 سيارة لتنتقل إلى يوم جديد'),
+                                                : 'اختر وتيرة من عداد السرعة، واضغط مطولًا للتسارع أو الفرملة. تجاوز 40 سيارة لتنتقل إلى يوم جديد'),
                                         textAlign: TextAlign.center,
                                         style: const TextStyle(
                                           color: Color(0xFF4F6671),
@@ -886,7 +889,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
     final enabled = _canUsePedal;
     final pressed = _pedalDown(braking);
     final label = braking ? 'فرامل' : 'تسارع';
-    final color = braking ? const Color(0xFFA72D49) : const Color(0xFF176D5C);
+    final color = braking ? const Color(0xFF9F2348) : const Color(0xFF006C55);
     return Semantics(
       button: true,
       enabled: enabled,
@@ -934,6 +937,56 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       ),
     );
   }
+
+  static String _cruiseLabel(RoadCruiseProfile profile) => switch (profile) {
+        RoadCruiseProfile.relaxed => 'هادئ',
+        RoadCruiseProfile.standard => 'متوازن',
+        RoadCruiseProfile.sport => 'رياضي',
+      };
+
+  Widget _cruiseControl() => Expanded(
+        child: PopupMenuButton<RoadCruiseProfile>(
+          key: const ValueKey('road-cruise-profile'),
+          tooltip: 'وتيرة القيادة: ${_cruiseLabel(_cruiseProfile)}',
+          initialValue: _cruiseProfile,
+          onSelected: (profile) => setState(() => _cruiseProfile = profile),
+          itemBuilder: (context) => [
+            for (final profile in RoadCruiseProfile.values)
+              CheckedPopupMenuItem(
+                value: profile,
+                checked: profile == _cruiseProfile,
+                child: Text(_cruiseLabel(profile)),
+              ),
+          ],
+          child: Container(
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            constraints: const BoxConstraints(minHeight: 40),
+            decoration: BoxDecoration(
+              color: const Color(0xFFD4F6EF),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'السرعة ${(speed * 10000).round()}',
+                    style: const TextStyle(
+                      color: Color(0xFF005144),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const Icon(Icons.expand_more_rounded,
+                      size: 15, color: Color(0xFF005144)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 
   Widget _stat(String label, int value) => Expanded(
         child: FittedBox(
