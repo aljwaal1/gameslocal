@@ -1,12 +1,36 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gameslocal/core/app_settings.dart';
+import 'package:gameslocal/core/network/local_network_core.dart';
 import 'package:gameslocal/games/fuel_plane/fuel_plane_game.dart';
 
 import 'plane_screen_behavior_test.dart' show PlaneTestCore, painter;
+
+class _DisconnectablePlaneCore extends PlaneTestCore {
+  final _states = StreamController<LocalNetworkState>.broadcast();
+  var _status = LocalNetworkStatus.connected;
+
+  @override
+  LocalNetworkState get state => super.state.copyWith(status: _status);
+
+  @override
+  Stream<LocalNetworkState> get stateStream => _states.stream;
+
+  void setStatus(LocalNetworkStatus value) {
+    _status = value;
+    _states.add(state);
+  }
+
+  @override
+  void dispose() {
+    _states.close();
+    super.dispose();
+  }
+}
 
 void main() {
   testWidgets(
@@ -54,7 +78,7 @@ void main() {
     final original = settings.soundEnabled;
     settings.soundEnabled = true;
     addTearDown(() => settings.soundEnabled = original);
-    final core = PlaneTestCore();
+    final core = _DisconnectablePlaneCore();
     addTearDown(core.dispose);
     await tester
         .pumpWidget(MaterialApp(home: FuelPlaneGameScreen(networkCore: core)));
@@ -149,9 +173,35 @@ void main() {
 
     await fuel(7);
     expect(beeps(), 6);
-    await tester.pumpWidget(const SizedBox.shrink());
+    Object? playerForVolume(double volume) => calls
+        .lastWhere((c) =>
+            c.method == 'setVolume' && (c.arguments as Map)['volume'] == volume)
+        .arguments['playerId'];
+    final flightEngine = playerForVolume(.19);
+    final siren = playerForVolume(.92);
+    int stops(Object? player) => calls
+        .where((c) =>
+            c.method == 'stop' && (c.arguments as Map)['playerId'] == player)
+        .length;
+    final beforeEngineStops = stops(flightEngine);
+    final beforeAlarmStops = stops(siren);
+    core.setStatus(LocalNetworkStatus.disconnected);
+    // A network client no longer receives periodic game updates. Its playing
+    // sounds must nevertheless stop well before the next scheduled beep.
+    await tester.pump();
+    expect(stops(flightEngine), beforeEngineStops + 1);
+    expect(stops(siren), beforeAlarmStops + 1);
     await tester.pump(const Duration(seconds: 4));
     expect(beeps(), 6);
+
+    core.setStatus(LocalNetworkStatus.connected);
+    await tester.pump();
+    expect(beeps(), 6, reason: 'No audio until a fresh host snapshot arrives');
+    await fuel(7);
+    expect(beeps(), 7);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+    expect(beeps(), 7);
   });
 
   testWidgets('empty fuel explodes once, spends one life and permits retry',

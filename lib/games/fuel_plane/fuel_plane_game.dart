@@ -77,6 +77,8 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
   late final GameFlightEngine _engine;
   GameFeedbackCancellation _feedback = GameFeedbackCancellation();
   bool _foreground = true;
+  bool _awaitingAudioSnapshot = false;
+  StreamSubscription<LocalNetworkState>? _networkAudioSub;
   GameFeedbackCancellation? _fuelAlarmLifetime;
   Timer? _fuelAlarmTimer;
   static const _fuelAlarmInterval = Duration(seconds: 3);
@@ -92,16 +94,30 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     _syncFuelAlarm();
   }
 
-  bool get _shouldSoundFuelAlarm {
+  bool get _canPlayMatchAudio {
     final status = widget.networkCore?.state.status;
+    return status != LocalNetworkStatus.disconnected &&
+        status != LocalNetworkStatus.error &&
+        !_awaitingAudioSnapshot;
+  }
+
+  void _onNetworkAudioState(LocalNetworkState state) {
+    if (!mounted) return;
+    if (state.status == LocalNetworkStatus.disconnected ||
+        state.status == LocalNetworkStatus.error) {
+      if (!isHost) _awaitingAudioSnapshot = true;
+    }
+    _syncEngine();
+  }
+
+  bool get _shouldSoundFuelAlarm {
     return mounted &&
         _foreground &&
         running &&
         alive &&
         fuel > 0 &&
         _criticalFuel &&
-        status != LocalNetworkStatus.disconnected &&
-        status != LocalNetworkStatus.error &&
+        _canPlayMatchAudio &&
         AppSettingsController.instance.soundEnabled;
   }
 
@@ -131,7 +147,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
 
   void _syncEngine() {
     _engine.setFlying(
-      _foreground && running && alive,
+      _foreground && running && alive && _canPlayMatchAudio,
       playbackRate: _boosting ? 1.18 : 1,
     );
     _syncFuelAlarm();
@@ -195,8 +211,11 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     _engine = GameFlightEngine();
     WidgetsBinding.instance.addObserver(this);
     AppSettingsController.instance.addListener(_onFeedbackSettingsChanged);
-    if (isNetworkGame)
-      networkSub = widget.networkCore!.messages.listen(_onNetworkMessage);
+    final network = widget.networkCore;
+    if (network != null) {
+      networkSub = network.messages.listen(_onNetworkMessage);
+      _networkAudioSub = network.stateStream.listen(_onNetworkAudioState);
+    }
   }
 
   @override
@@ -207,6 +226,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     _feedback.cancel();
     _engine.dispose();
     networkSub?.cancel();
+    _networkAudioSub?.cancel();
     timer?.cancel();
     simulationClock.stop();
     _effectTimer?.cancel();
@@ -734,6 +754,11 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
         _showEffect('وقود إضافي');
       } else if (hit) {
         _showEffect('إصابة!');
+      }
+      // A client must not restart these two continuous cues from stale
+      // fuel/flight state when the connection recovers.
+      if (widget.networkCore?.state.status == LocalNetworkStatus.connected) {
+        _awaitingAudioSnapshot = false;
       }
       _syncEngine();
     }
