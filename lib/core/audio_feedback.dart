@@ -98,20 +98,20 @@ enum HockeyImpactSurface { rail, mallet, post }
 
 class GameFeedback {
   static final AppSettingsController _settings = AppSettingsController.instance;
-  static final List<AudioPlayer> _players = List<AudioPlayer>.generate(
-    8,
-    (_) => AudioPlayer(),
-  );
-  static final List<GameFeedbackAudioChannel> _channels = _players
-      .map(
-        (player) => GameFeedbackAudioChannel(
-          stop: player.stop,
-          setVolume: player.setVolume,
-          setSourceBytes: player.setSourceBytes,
-          resume: player.resume,
-        ),
-      )
-      .toList(growable: false);
+  static GameFeedbackAudioChannel _createCueChannel() {
+    final player = AudioPlayer();
+    return GameFeedbackAudioChannel(
+      stop: player.stop,
+      setVolume: player.setVolume,
+      setSourceBytes: player.setSourceBytes,
+      resume: player.resume,
+    );
+  }
+
+  static final List<GameFeedbackAudioChannel> _channels =
+      List.generate(8, (_) => _createCueChannel(), growable: false);
+  // A shot or explosion must not steal the alarm's player.
+  static final GameFeedbackAudioChannel _fuelAlarmChannel = _createCueChannel();
   static final Map<String, Uint8List> _cache = <String, Uint8List>{};
   static final Map<String, DateTime> _lastPlayed = <String, DateTime>{};
   static final Set<GameFeedbackAudioChannel> _usedChannels = {};
@@ -247,7 +247,8 @@ class GameFeedback {
         theme: GameAudioTheme.plane,
         cancellation: lifetime,
         vibration: false,
-        volume: .92,
+        volume: 1.0,
+        priorityChannel: _fuelAlarmChannel,
       );
 
   static Future<void> planeRefuel(GameFeedbackCancellation lifetime) => _emit(
@@ -351,6 +352,7 @@ class GameFeedback {
     double volume = .35,
     Duration minInterval = const Duration(milliseconds: 70),
     bool throttleOwnedSound = false,
+    GameFeedbackAudioChannel? priorityChannel,
   }) async {
     if (!_foreground || (cancellation?.isCancelled ?? false)) return;
     final now = DateTime.now();
@@ -371,7 +373,8 @@ class GameFeedback {
             : Future<void>.value();
     if (_settings.soundEnabled) {
       try {
-        final channel = _channels[_playerIndex++ % _channels.length];
+        final channel =
+            priorityChannel ?? _channels[_playerIndex++ % _channels.length];
         _usedChannels.add(channel);
         await channel.play(
           bytes: _cache.putIfAbsent(cacheKey, () => _buildWav(sound, theme)),
@@ -386,6 +389,9 @@ class GameFeedback {
   }
 
   static Uint8List _buildWav(GameSound sound, GameAudioTheme theme) {
+    if (sound == GameSound.error && theme == GameAudioTheme.plane) {
+      return _fuelSirenWav();
+    }
     if (theme == GameAudioTheme.football) {
       final foley = _footballWav(sound);
       if (foley != null) return foley;
@@ -438,7 +444,6 @@ class GameFeedback {
         ? switch (sound) {
             GameSound.tap => .38,
             GameSound.capture => .34,
-            GameSound.error => .92,
             _ => baseDuration * durationScale,
           }
         : baseDuration * durationScale;
@@ -558,22 +563,6 @@ class GameFeedback {
             final noise = random.nextDouble() * 2 - 1;
             value = transient(t, 0, .045, .65) +
                 (noise * .48 + note(t, 105, duration) * .7) * envelope;
-            break;
-          case GameSound.error:
-            // A continuous emergency wail with a clear rise and fall.
-            const half = .46;
-            const bottom = 690.0;
-            const top = 1580.0;
-            const sweep = (top - bottom) / half;
-            final falling = t - half;
-            final cycles = t <= half
-                ? bottom * t + .5 * sweep * t * t
-                : (bottom + top) * half / 2 +
-                    top * falling -
-                    .5 * sweep * falling * falling;
-            final phase = 2 * math.pi * cycles;
-            final fade = math.min(t / .025, (duration - t) / .07).clamp(0, 1);
-            value = (math.sin(phase) * .81 + math.sin(phase * 2) * .15) * fade;
             break;
           case GameSound.win:
             value = note(t, 880, duration) * .52 +
@@ -841,6 +830,36 @@ class GameFeedback {
     return _encodeWav(pcm, rate);
   }
 
+  static Uint8List _fuelSirenWav() {
+    const rate = 44100;
+    const halfWail = .32;
+    const wail = halfWail * 2;
+    const duration = wail * 2;
+    const low = 850.0, high = 1900.0;
+    const sweep = (high - low) / halfWail;
+    final pcm = Int16List((rate * duration).round());
+    for (var i = 0; i < pcm.length; i++) {
+      final time = i / rate;
+      final t = time % wail;
+      final down = t - halfWail;
+      // Integrating frequency keeps phase continuous even at the turns.
+      // Each wail has exactly 880 cycles, so the two wails join cleanly.
+      final cycles = t <= halfWail
+          ? low * t + .5 * sweep * t * t
+          : (low + high) * halfWail / 2 +
+              high * down -
+              .5 * sweep * down * down;
+      final tone = math.sin(2 * math.pi * cycles);
+      final envelope =
+          math.min(time / .022, (duration - time) / .062).clamp(0, 1);
+      // A soft-rounded crest gives clear sustained energy on small speakers
+      // without clipping samples or changing the phone's media volume.
+      final rounded = tone * (1.4 - .4 * tone * tone);
+      pcm[i] = (rounded * envelope * .94 * 32767).round();
+    }
+    return _encodeWav(pcm, rate);
+  }
+
   static Uint8List _engineWav({bool road = false}) {
     const rate = 22050;
     final pcm = Int16List(rate);
@@ -914,21 +933,26 @@ class GameFlightEngine {
   GameFeedbackAudioChannel? _channel;
   GameFeedbackCancellation? _lifetime;
   GameFeedbackCancellation? _playingLifetime;
-  Future<void>? _rateInFlight;
+  Future<void>? _controlsInFlight;
   double _requestedRate = 1, _commandedRate = 1;
+  double _commandedVolume = 0;
+  bool _ducked = false;
+
+  double get _requestedVolume => road ? .60 : (_ducked ? .055 : .19);
 
   bool _flying = false, _disposed = false;
   final bool road;
   static final Uint8List _roadBytes = GameFeedback._engineWav(road: true);
   static final Uint8List _bytes = GameFeedback._engineWav();
 
-  /// Updates the loop state without restarting it when only the pitch changes.
-  void setFlying(bool value, {double playbackRate = 1.0}) {
+  /// Updates the already playing loop without restarting on pitch or gain changes.
+  void setFlying(bool value, {double playbackRate = 1.0, bool ducked = false}) {
     if (_disposed) return;
     _requestedRate = playbackRate.isFinite
         ? (playbackRate.clamp(.7, 1.4) * 50).round() / 50
         : 1;
     _flying = value;
+    _ducked = ducked;
     _sync();
   }
 
@@ -940,18 +964,21 @@ class GameFlightEngine {
       return;
     }
     if (_lifetime != null) {
-      _updateRate();
+      _updateControls();
       return;
     }
     final player = _player ??= AudioPlayer();
     _channel ??= GameFeedbackAudioChannel(
       stop: () async {
-        // Serialize an already issued rate update before resetting this player
+        // Serialize an already issued control update before resetting this player
         // for its next loop, or tearing down the native player.
-        await _rateInFlight;
+        await _controlsInFlight;
         await player.stop();
       },
-      setVolume: player.setVolume,
+      setVolume: (volume) async {
+        await player.setVolume(volume);
+        _commandedVolume = volume;
+      },
       setSourceBytes: player.setSourceBytes,
       resume: () async {
         final owner = _lifetime;
@@ -964,7 +991,7 @@ class GameFlightEngine {
         // Android MediaPlayer applies playback parameters only once prepared
         // and playing. Later rate changes reuse this same loop.
         _playingLifetime = owner;
-        _updateRate();
+        _updateControls();
       },
     );
     final token = _lifetime = GameFeedbackCancellation();
@@ -972,7 +999,7 @@ class GameFlightEngine {
       _channel!
           .play(
             bytes: road ? _roadBytes : _bytes,
-            volume: road ? .60 : .19,
+            volume: _requestedVolume,
             cancellation: token,
             prepare: () => player.setReleaseMode(ReleaseMode.loop),
           )
@@ -980,25 +1007,33 @@ class GameFlightEngine {
     );
   }
 
-  void _updateRate() {
+  void _updateControls() {
     final owner = _playingLifetime;
     final player = _player;
     if (owner == null ||
         player == null ||
         !identical(owner, _lifetime) ||
         owner.isCancelled ||
-        _rateInFlight != null ||
-        _commandedRate == _requestedRate) {
+        _controlsInFlight != null) {
       return;
     }
-    final rate = _requestedRate;
-    _commandedRate = rate;
-    _rateInFlight = player.setPlaybackRate(rate).catchError((Object _) {});
-    unawaited(_rateInFlight!.whenComplete(() {
-      _rateInFlight = null;
+    // Ducking is applied first when both controls change in the same frame.
+    final Future<void> command;
+    if (_commandedVolume != _requestedVolume) {
+      _commandedVolume = _requestedVolume;
+      command = player.setVolume(_commandedVolume);
+    } else if (_commandedRate != _requestedRate) {
+      _commandedRate = _requestedRate;
+      command = player.setPlaybackRate(_commandedRate);
+    } else {
+      return;
+    }
+    _controlsInFlight = command.catchError((Object _) {});
+    unawaited(_controlsInFlight!.whenComplete(() {
+      _controlsInFlight = null;
       // Coalesce updates while awaiting the native command into the latest
       // request, and never issue a queued update for a canceled loop.
-      _updateRate();
+      _updateControls();
     }));
   }
 

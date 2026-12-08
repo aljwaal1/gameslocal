@@ -1,8 +1,8 @@
-name: GamesLocal Hockey Review APK
+name: GamesLocal Fuel Siren Review APK
 
 on:
   push:
-    branches: [review/hockey-impact-mix-dec08]
+    branches: [review/fuel-emergency-siren-dec08]
 
 permissions:
   contents: read
@@ -50,23 +50,23 @@ jobs:
           PY
           flutter build apk --release | tee diagnostics/build.txt
           mkdir -p review-apk
-          cp build/app/outputs/flutter-apk/app-release.apk review-apk/GamesLocal-Hockey-Review.apk
+          cp build/app/outputs/flutter-apk/app-release.apk review-apk/GamesLocal-Fuel-Siren-Review.apk
           cd review-apk
-          unzip -tq GamesLocal-Hockey-Review.apk
+          unzip -tq GamesLocal-Fuel-Siren-Review.apk
           tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          "$tools_dir/apksigner" verify --verbose --print-certs GamesLocal-Hockey-Review.apk | tee ../diagnostics/signature.txt
-          "$tools_dir/aapt" dump badging GamesLocal-Hockey-Review.apk > ../diagnostics/badging.txt
-          sha256sum GamesLocal-Hockey-Review.apk | tee SHA256SUMS
+          "$tools_dir/apksigner" verify --verbose --print-certs GamesLocal-Fuel-Siren-Review.apk | tee ../diagnostics/signature.txt
+          "$tools_dir/aapt" dump badging GamesLocal-Fuel-Siren-Review.apk > ../diagnostics/badging.txt
+          sha256sum GamesLocal-Fuel-Siren-Review.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: gameslocal-hockey-review-apk
+          name: gameslocal-fuel-siren-review-apk
           path: review-apk/
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: gameslocal-hockey-review-diagnostics
+          name: gameslocal-fuel-siren-review-diagnostics
           path: diagnostics/
           if-no-files-found: ignore
           retention-days: 7

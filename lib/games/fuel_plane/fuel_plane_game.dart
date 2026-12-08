@@ -149,6 +149,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     _engine.setFlying(
       _foreground && running && alive && _canPlayMatchAudio,
       playbackRate: _boosting ? 1.18 : 1,
+      ducked: _criticalFuel,
     );
     _syncFuelAlarm();
   }

@@ -39,6 +39,7 @@ void main() {
     final messenger = tester.binding.defaultBinaryMessenger;
     final calls = <MethodCall>[];
     final sirenPlayers = <Object?>{};
+    final sirenChannels = <Object?>{};
     final sirenPcm = <Uint8List>[];
     for (final name in [
       'xyz.luan/audioplayers.global',
@@ -52,8 +53,9 @@ void main() {
       calls.add(call);
       final id = (call.arguments as Map)['playerId'];
       if (call.method == 'setVolume' &&
-          (call.arguments as Map)['volume'] == .92) {
+          (const [.92, 1.0]).contains((call.arguments as Map)['volume'])) {
         sirenPlayers.add(id);
+        sirenChannels.add(id);
       }
       final events = MethodChannel('xyz.luan/audioplayers/events/$id');
       if (call.method == 'create') {
@@ -85,7 +87,7 @@ void main() {
     int beeps() => calls
         .where((c) =>
             c.method == 'setVolume' &&
-            (const [.54, .92]).contains((c.arguments as Map)['volume']))
+            (const [.54, .92, 1.0]).contains((c.arguments as Map)['volume']))
         .length;
 
     Future<void> fuel(double value, {bool running = true}) async {
@@ -111,15 +113,28 @@ void main() {
     await fuel(8.01);
     expect(find.text('9%'), findsOneWidget);
     expect(beeps(), 0);
+    Object? playerForVolume(double volume) => calls
+        .lastWhere((c) =>
+            c.method == 'setVolume' && (c.arguments as Map)['volume'] == volume)
+        .arguments['playerId'];
+    final flightEngine = playerForVolume(.19);
+    Iterable<MethodCall> engineCalls(String method) => calls.where((c) =>
+        c.method == method && (c.arguments as Map)['playerId'] == flightEngine);
+    final engineResumes = engineCalls('resume').length;
     await fuel(8);
     expect(find.text('8%'), findsOneWidget);
     expect(beeps(), 1);
+    expect((engineCalls('setVolume').last.arguments as Map)['volume'],
+        lessThanOrEqualTo(.06),
+        reason: 'siren has priority over the engine');
+    expect(engineCalls('resume'), hasLength(engineResumes),
+        reason: 'duck the same playing engine without a restart');
 
     // Check the WAV that reached the actual audio layer, not just its volume.
     final wave = ByteData.sublistView(sirenPcm.single);
     expect(wave.getUint32(24, Endian.little), 44100);
     final samples = wave.getUint32(40, Endian.little) ~/ 2;
-    expect(samples, inInclusiveRange(37000, 46000));
+    expect(samples, inInclusiveRange(53000, 62000));
     int frequencyAt(int from, int last) {
       var crossings = 0;
       for (var i = from + 1; i < last; i++) {
@@ -130,21 +145,35 @@ void main() {
     }
 
     expect(
-        frequencyAt(12500, 16500), greaterThan(frequencyAt(2600, 6600) + 230));
-    expect(frequencyAt(12500, 16500),
-        greaterThan(frequencyAt(30000, 34000) + 230));
+        frequencyAt(12200, 15400), greaterThan(frequencyAt(2000, 5000) + 400));
+    expect(frequencyAt(12200, 15400),
+        greaterThan(frequencyAt(22500, 25500) + 400));
+    expect(frequencyAt(40500, 43600),
+        greaterThan(frequencyAt(30300, 33300) + 400));
+    expect(frequencyAt(40500, 43600),
+        greaterThan(frequencyAt(51100, 54200) + 400));
     var peak = 0;
+    var squares = 0.0;
     for (var i = 0; i < samples; i++) {
       final level = wave.getInt16(44 + i * 2, Endian.little).abs();
       if (level > peak) peak = level;
+      squares += level * level;
     }
-    expect(peak, inInclusiveRange(19000, 32000));
+    expect(peak, inInclusiveRange(28400, 31200));
+    expect(squares / samples / (32767 * 32767), greaterThan(.37),
+        reason: 'a sustained alarm, not a brief loud peak');
+    expect(playerForVolume(1.0), isNot(flightEngine));
+
     await tester.pump(const Duration(milliseconds: 2999));
     expect(beeps(), 1);
     await tester.pump(const Duration(milliseconds: 1));
     expect(beeps(), 2);
+    expect(sirenChannels, hasLength(1),
+        reason: 'a stable alarm player cannot be stolen by other cues');
 
     await fuel(8.01);
+    expect((engineCalls('setVolume').last.arguments as Map)['volume'], .19);
+    expect(engineCalls('resume'), hasLength(engineResumes));
     expect(find.text('وقود منخفض'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
     expect(beeps(), 2);
@@ -173,12 +202,7 @@ void main() {
 
     await fuel(7);
     expect(beeps(), 6);
-    Object? playerForVolume(double volume) => calls
-        .lastWhere((c) =>
-            c.method == 'setVolume' && (c.arguments as Map)['volume'] == volume)
-        .arguments['playerId'];
-    final flightEngine = playerForVolume(.19);
-    final siren = playerForVolume(.92);
+    final siren = playerForVolume(1.0);
     int stops(Object? player) => calls
         .where((c) =>
             c.method == 'stop' && (c.arguments as Map)['playerId'] == player)
