@@ -30,28 +30,9 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: 'يطبّق هنا على الجميع، ويمكن تخصيصه قبل كل لعبة.',
                 child: Padding(
                   padding: const EdgeInsets.only(top: 13),
-                  child: SegmentedButton<BotDifficulty>(
-                    showSelectedIcon: false,
-                    segments: const <ButtonSegment<BotDifficulty>>[
-                      ButtonSegment<BotDifficulty>(
-                        value: BotDifficulty.easy,
-                        label: Text('سهل'),
-                        icon: Icon(Icons.sentiment_satisfied_alt_rounded),
-                      ),
-                      ButtonSegment<BotDifficulty>(
-                        value: BotDifficulty.normal,
-                        label: Text('متوسط'),
-                        icon: Icon(Icons.smart_toy_rounded),
-                      ),
-                      ButtonSegment<BotDifficulty>(
-                        value: BotDifficulty.hard,
-                        label: Text('صعب'),
-                        icon: Icon(Icons.psychology_alt_rounded),
-                      ),
-                    ],
-                    selected: <BotDifficulty>{settings.botDifficulty},
-                    onSelectionChanged: (value) =>
-                        settings.setBotDifficultyForAll(value.first),
+                  child: _DifficultyPicker(
+                    selected: settings.botDifficulty,
+                    onSelected: settings.setBotDifficultyForAll,
                   ),
                 ),
               ),
@@ -62,19 +43,15 @@ class SettingsScreen extends StatelessWidget {
                     'تحكم بردود الفعل أثناء اللعب بدون تغيير قواعد الألعاب.',
               ),
               const SizedBox(height: 9),
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
+              Material(
+                color: Colors.white,
+                elevation: 2,
+                shadowColor: const Color(0x220F172A),
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppColors.hairline),
-                  boxShadow: const <BoxShadow>[
-                    BoxShadow(
-                      color: Color(0x120F172A),
-                      blurRadius: 16,
-                      offset: Offset(0, 7),
-                    ),
-                  ],
+                  side: BorderSide(color: AppColors.hairline),
                 ),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: <Widget>[
                     _PremiumSwitchTile(
@@ -150,6 +127,65 @@ class SettingsScreen extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _DifficultyPicker extends StatelessWidget {
+  const _DifficultyPicker({
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final BotDifficulty selected;
+  final ValueChanged<BotDifficulty> onSelected;
+
+  static const _choices = [
+    (BotDifficulty.easy, 'سهل', Icons.sentiment_satisfied_alt_rounded),
+    (BotDifficulty.normal, 'متوسط', Icons.smart_toy_rounded),
+    (BotDifficulty.hard, 'صعب', Icons.psychology_alt_rounded),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        if (constraints.maxWidth >= 360 * scale) {
+          return SegmentedButton<BotDifficulty>(
+            segments: [
+              for (final (difficulty, label, icon) in _choices)
+                ButtonSegment(
+                  value: difficulty,
+                  label: Text(label),
+                  icon: Icon(icon),
+                ),
+            ],
+            selected: {selected},
+            onSelectionChanged: (value) => onSelected(value.single),
+          );
+        }
+        return Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final (difficulty, label, icon) in _choices)
+              ChoiceChip(
+                label: Text(label),
+                avatar: Icon(
+                  selected == difficulty ? Icons.check_rounded : icon,
+                  size: 20,
+                ),
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                showCheckmark: false,
+                selected: selected == difficulty,
+                onSelected: (value) {
+                  if (value) onSelected(difficulty);
+                },
+              ),
+          ],
+        );
+      },
     );
   }
 }
