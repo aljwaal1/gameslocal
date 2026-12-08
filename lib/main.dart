@@ -32,13 +32,15 @@ class GamesLocalApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'ألعاب محلية',
-      theme: AppThemeFactory.light(),
-      home: Directionality(
-        textDirection: TextDirection.rtl,
-        child: HomeScreen(),
+    return GameFeedbackBoundary(
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'ألعاب محلية',
+        theme: AppThemeFactory.light(),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: HomeScreen(),
+        ),
       ),
     );
   }

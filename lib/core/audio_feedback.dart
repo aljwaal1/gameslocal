@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import 'app_settings.dart';
 import 'game_feedback_cancellation.dart';
@@ -41,6 +42,58 @@ enum GameAudioTheme {
   road,
 }
 
+/// Connects arena feedback to the real app lifecycle and its sound preference.
+/// Intentionally outside the navigator: background network events can still
+/// arrive but must not vibrate or resume a queued game cue.
+class GameFeedbackBoundary extends StatefulWidget {
+  const GameFeedbackBoundary({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<GameFeedbackBoundary> createState() => _GameFeedbackBoundaryState();
+}
+
+class _GameFeedbackBoundaryState extends State<GameFeedbackBoundary>
+    with WidgetsBindingObserver {
+  final _settings = AppSettingsController.instance;
+  late bool _soundEnabled;
+
+  @override
+  void initState() {
+    super.initState();
+    final binding = WidgetsBinding.instance;
+    binding.addObserver(this);
+    final lifecycle = binding.lifecycleState;
+    GameFeedback._setForeground(
+      lifecycle == null || lifecycle == AppLifecycleState.resumed,
+    );
+    _soundEnabled = _settings.soundEnabled;
+    _settings.addListener(_settingsChanged);
+  }
+
+  void _settingsChanged() {
+    if (_soundEnabled && !_settings.soundEnabled) GameFeedback._stopCues();
+    _soundEnabled = _settings.soundEnabled;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    GameFeedback._setForeground(state == AppLifecycleState.resumed);
+  }
+
+  @override
+  void dispose() {
+    _settings.removeListener(_settingsChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    GameFeedback._setForeground(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class GameFeedback {
   static final AppSettingsController _settings = AppSettingsController.instance;
   static final List<AudioPlayer> _players = List<AudioPlayer>.generate(
@@ -59,10 +112,30 @@ class GameFeedback {
       .toList(growable: false);
   static final Map<String, Uint8List> _cache = <String, Uint8List>{};
   static final Map<String, DateTime> _lastPlayed = <String, DateTime>{};
+  static final Set<GameFeedbackAudioChannel> _usedChannels = {};
   static int _playerIndex = 0;
+  static bool _foreground = true;
+
+  static void _setForeground(bool value) {
+    if (_foreground == value) return;
+    _foreground = value;
+    if (!value) {
+      _stopCues();
+      _lastPlayed.clear();
+    }
+  }
+
+  static void _stopCues() {
+    // close() immediately drops ownership, even if a platform command has not
+    // finished yet; the stop itself is queued before the next owner can play.
+    for (final channel in _usedChannels) {
+      unawaited(channel.close().catchError((Object _) {}));
+    }
+    _usedChannels.clear();
+  }
 
   /// Haptic-only selection for aiming gestures, respecting device preferences.
-  static Future<void> selection() => _settings.vibrationEnabled
+  static Future<void> selection() => _foreground && _settings.vibrationEnabled
       ? HapticFeedback.selectionClick()
       : Future<void>.value();
 
@@ -235,7 +308,7 @@ class GameFeedback {
     double volume = .35,
     Duration minInterval = const Duration(milliseconds: 70),
   }) async {
-    if (cancellation?.isCancelled ?? false) return;
+    if (!_foreground || (cancellation?.isCancelled ?? false)) return;
     final now = DateTime.now();
     final cacheKey = '${theme.name}:${sound.name}';
     final previous = _lastPlayed[cacheKey];
@@ -255,6 +328,7 @@ class GameFeedback {
     if (_settings.soundEnabled) {
       try {
         final channel = _channels[_playerIndex++ % _channels.length];
+        _usedChannels.add(channel);
         await channel.play(
           bytes: _cache.putIfAbsent(cacheKey, () => _buildWav(sound, theme)),
           volume: volume,
