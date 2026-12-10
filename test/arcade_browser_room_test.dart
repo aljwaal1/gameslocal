@@ -114,6 +114,6 @@ void main() {
             {'action': 'plane_start_request', 'name': 'another player'}),
         {'action': 'plane_start_request'});
     expect(plane.control({'action': 'road_start_request'}), isNull);
-    expect(arcadeBrowserGameFor('hand51'), isNull);
+    expect(arcadeBrowserGameFor('hand51')!.snapshotActions, {'hand51_state'});
   });
 }

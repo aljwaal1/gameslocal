@@ -114,9 +114,12 @@ class LocalNetworkState {
 class LocalNetworkCore {
   LocalNetworkCore({required this.gameId, this.maxLocalPlayers = 12}) {
     _activeCores[gameId] = this;
-    _transport = LocalWifiTransport(gameId: gameId);
+    _transport = _newWifiTransport();
     _bindTransport();
   }
+
+  LocalWifiTransport _newWifiTransport() => LocalWifiTransport(
+      gameId: gameId, bindSenderToSocket: gameId == 'hand51');
 
   void _bindTransport() {
     _transportStatusSubscription =
@@ -187,7 +190,7 @@ class LocalNetworkCore {
     ));
 
     try {
-      final LocalWifiTransport transport = LocalWifiTransport(gameId: gameId);
+      final LocalWifiTransport transport = _newWifiTransport();
       await _replaceTransport(transport);
       final String endpoint = await transport.startHost();
       final List<String> endpointParts = endpoint.split(':');
@@ -266,7 +269,7 @@ class LocalNetworkCore {
     ));
 
     try {
-      final LocalWifiTransport transport = LocalWifiTransport(gameId: gameId);
+      final LocalWifiTransport transport = _newWifiTransport();
       await _replaceTransport(transport);
       await transport.connectToHost(host: cleanedHost, port: port);
       final String suffix = DateTime.now().microsecondsSinceEpoch.toString();
@@ -506,6 +509,29 @@ class LocalNetworkCore {
     ));
   }
 
+  /// Only the seated guest receives their private hand.
+  void publishHand51GuestState(String playerId, Map<String, dynamic> payload) {
+    if (gameId != 'hand51' ||
+        _state.mode != LocalNetworkMode.host ||
+        _state.connectionKind != NetworkConnectionKind.local ||
+        !_state.players.any((p) => p.id == playerId && !p.isHost)) return;
+    if (isLocalBrowserPlayer(playerId)) {
+      publishLocalBrowserState(payload);
+      return;
+    }
+    final transport = _transport;
+    if (transport is LocalWifiTransport) {
+      transport.sendToPlayer(
+          playerId,
+          NetworkMessage(
+            type: NetworkMessageType.move,
+            gameId: gameId,
+            senderId: localPlayerId,
+            payload: payload,
+          ));
+    }
+  }
+
   /// Admits one browser into the same authoritative LAN roster as native peers.
   // The browser gateway owns the opaque invite and validates the action schema.
   String? attachLocalBrowserPlayer(String name) {
@@ -552,16 +578,28 @@ class LocalNetworkCore {
   }
 
   void startGame() {
-    if (_state.mode == LocalNetworkMode.host &&
-        _state.connectionKind == NetworkConnectionKind.local) {
-      _browserOwnsMatchSeat = hasLocalBrowserGuest;
-    }
-    _sendAndPublish(NetworkMessage(
+    final localHost = _state.mode == LocalNetworkMode.host &&
+        _state.connectionKind == NetworkConnectionKind.local;
+    final message = NetworkMessage(
       type: NetworkMessageType.startGame,
       gameId: gameId,
       senderId: localPlayerId,
       payload: <String, dynamic>{'roomCode': _state.roomCode},
-    ));
+    );
+    if (localHost && gameId == 'hand51') {
+      final guest =
+          _state.players.where((p) => !p.isHost && p.isReady).firstOrNull;
+      if (guest == null) return;
+      _browserOwnsMatchSeat = isLocalBrowserPlayer(guest.id);
+      final transport = _transport;
+      if (!_browserOwnsMatchSeat && transport is LocalWifiTransport) {
+        transport.sendToPlayer(guest.id, message);
+      }
+      _publish(message);
+      return;
+    }
+    if (localHost) _browserOwnsMatchSeat = hasLocalBrowserGuest;
+    _sendAndPublish(message);
   }
 
   void sendMove(Map<String, dynamic> movePayload, {required String senderId}) {
@@ -637,7 +675,7 @@ class LocalNetworkCore {
         senderId: _localPlayerId,
       ));
     }
-    await _replaceTransport(LocalWifiTransport(gameId: gameId));
+    await _replaceTransport(_newWifiTransport());
     _localPlayerId = 'system';
     _browserPlayerId = null;
     _browserOwnsMatchSeat = false;
