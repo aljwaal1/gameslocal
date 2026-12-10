@@ -23,6 +23,7 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.0'
+          cache: true
       - name: Analyze and test source
         run: |
           set -euo pipefail
@@ -37,7 +38,34 @@ jobs:
       - name: Build Android release-mode review package
         run: |
           set -euo pipefail
+          cp pubspec.lock "$RUNNER_TEMP/gameslocal-tested.lock"
           flutter create --platforms=android --org com.explapp --no-pub .
+          cp "$RUNNER_TEMP/gameslocal-tested.lock" pubspec.lock
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- lib test pubspec.yaml pubspec.lock
+
+          # CI-only Maven Central mirror. Leave Gradle Plugin Portal and Google's
+          # Android Maven repository available for artifacts unique to them.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/gameslocal-central-mirror.gradle" <<'GRADLE'
+          def mirror = java.net.URI.create('https://maven-central.storage-download.googleapis.com/maven2/')
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url = mirror }
+                  google()
+                  gradlePluginPortal()
+                  mavenCentral()
+              }
+              settings.dependencyResolutionManagement.repositories {
+                  maven { url = mirror }
+              }
+          }
+          gradle.beforeProject { project ->
+              project.buildscript.repositories {
+                  maven { url = mirror }
+              }
+          }
+          GRADLE
           python3 - <<'PY'
           from pathlib import Path
           manifest = Path('android/app/src/main/AndroidManifest.xml')
@@ -49,7 +77,18 @@ jobs:
                        for name in permissions if 'android.permission.' + name + '"' not in source]
           manifest.write_text(source.replace(marker, marker + '\n' + '\n'.join(additions), 1), encoding='utf-8')
           PY
-          flutter build apk --release | tee diagnostics/build.txt
+          built=0
+          for attempt in 1 2; do
+            if flutter build apk --release --no-pub 2>&1 | tee -a diagnostics/build.txt; then
+              built=1
+              break
+            fi
+            if [ "$attempt" -eq 2 ] || ! grep -qE 'status code 429|timed out|Connection reset' diagnostics/build.txt; then
+              break
+            fi
+            sleep 30
+          done
+          test "$built" -eq 1
           mkdir -p review-apk
           cp build/app/outputs/flutter-apk/app-release.apk review-apk/GamesLocal-Safari-LAN-Review.apk
           cd review-apk
