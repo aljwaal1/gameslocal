@@ -49,7 +49,16 @@ jobs:
           mkdir -p "$HOME/.gradle/init.d"
           cat > "$HOME/.gradle/init.d/gameslocal-central-mirror.gradle" <<'GRADLE'
           def mirror = java.net.URI.create('https://maven-central.storage-download.googleapis.com/maven2/')
+          def replaceCentral = { repositories ->
+              repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+                  if (repo.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                      repo.url = mirror
+                  }
+              }
+          }
           gradle.beforeSettings { settings ->
+              replaceCentral(settings.pluginManagement.repositories)
+              replaceCentral(settings.dependencyResolutionManagement.repositories)
               settings.pluginManagement.repositories {
                   maven { url = mirror }
                   google()
@@ -61,6 +70,8 @@ jobs:
               }
           }
           gradle.beforeProject { project ->
+              replaceCentral(project.repositories)
+              replaceCentral(project.buildscript.repositories)
               project.buildscript.repositories {
                   maven { url = mirror }
               }
