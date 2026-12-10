@@ -1,0 +1,134 @@
+name: GamesLocal Wi-Fi Invite Repair APK
+
+on:
+  push:
+    branches: [review/lan-invite-refresh-dec10]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+      - name: Analyze and test source
+        run: |
+          set -euo pipefail
+          mkdir diagnostics
+          printf 'Source SHA: %s\n' "$GITHUB_SHA" | tee diagnostics/source.txt
+          flutter --version | tee diagnostics/flutter.txt
+          python3 tools/verify_arcade_scripts.py | tee diagnostics/javascript.txt
+          flutter pub get --enforce-lockfile
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze --no-fatal-infos --no-fatal-warnings | tee diagnostics/analyze.txt
+          flutter test --concurrency=1 --reporter expanded | tee diagnostics/tests.txt
+      - name: Build Android release-mode review package
+        run: |
+          set -euo pipefail
+          cp pubspec.lock "$RUNNER_TEMP/gameslocal-tested.lock"
+          flutter create --platforms=android --org com.explapp --no-pub .
+          cp "$RUNNER_TEMP/gameslocal-tested.lock" pubspec.lock
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- lib test pubspec.yaml pubspec.lock
+
+          # CI-only Maven Central mirror. Leave Gradle Plugin Portal and Google's
+          # Android Maven repository available for artifacts unique to them.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/gameslocal-central-mirror.gradle" <<'GRADLE'
+          def mirror = java.net.URI.create('https://maven-central.storage-download.googleapis.com/maven2/')
+          def replaceCentral = { repositories ->
+              repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+                  if (repo.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                      repo.url = mirror
+                  }
+              }
+          }
+          gradle.beforeSettings { settings ->
+              replaceCentral(settings.pluginManagement.repositories)
+              replaceCentral(settings.dependencyResolutionManagement.repositories)
+              settings.pluginManagement.repositories {
+                  maven { url = mirror }
+                  google()
+                  gradlePluginPortal()
+                  mavenCentral()
+              }
+              settings.dependencyResolutionManagement.repositories {
+                  maven { url = mirror }
+              }
+          }
+          gradle.beforeProject { project ->
+              replaceCentral(project.repositories)
+              replaceCentral(project.buildscript.repositories)
+              project.buildscript.repositories {
+                  maven { url = mirror }
+              }
+          }
+          GRADLE
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          source = manifest.read_text(encoding='utf-8')
+          marker = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+          assert marker in source
+          permissions = ('INTERNET', 'ACCESS_NETWORK_STATE', 'ACCESS_WIFI_STATE', 'CHANGE_WIFI_MULTICAST_STATE')
+          additions = ['    <uses-permission android:name="android.permission.' + name + '" />'
+                       for name in permissions if 'android.permission.' + name + '"' not in source]
+          source = source.replace(marker, marker + '\n' + '\n'.join(additions), 1)
+          assert 'android:label="gameslocal"' in source
+          manifest.write_text(source.replace('android:label="gameslocal"',
+              'android:label="GamesLocal Wi-Fi Fix"', 1), encoding='utf-8')
+          # An independently installable review APK never replaces the existing app.
+          app_gradle = Path('android/app/build.gradle.kts')
+          gradle_source = app_gradle.read_text(encoding='utf-8')
+          previous_id = 'applicationId = "com.explapp.gameslocal"'
+          assert gradle_source.count(previous_id) == 1
+          app_gradle.write_text(gradle_source.replace(previous_id,
+              'applicationId = "com.explapp.gameslocal.landetails"', 1), encoding='utf-8')
+          PY
+          built=0
+          for attempt in 1 2; do
+            if flutter build apk --release --no-pub 2>&1 | tee -a diagnostics/build.txt; then
+              built=1
+              break
+            fi
+            if [ "$attempt" -eq 2 ] || ! grep -qE 'status code 429|timed out|Connection reset' diagnostics/build.txt; then
+              break
+            fi
+            sleep 30
+          done
+          test "$built" -eq 1
+          mkdir -p review-apk
+          cp build/app/outputs/flutter-apk/app-release.apk review-apk/GamesLocal-WiFi-Invite-Fix.apk
+          cd review-apk
+          unzip -tq GamesLocal-WiFi-Invite-Fix.apk
+          tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools_dir/apksigner" verify --verbose --print-certs GamesLocal-WiFi-Invite-Fix.apk | tee ../diagnostics/signature.txt
+          "$tools_dir/aapt" dump badging GamesLocal-WiFi-Invite-Fix.apk > ../diagnostics/badging.txt
+          grep -F "package: name='com.explapp.gameslocal.landetails'" ../diagnostics/badging.txt
+          sha256sum GamesLocal-WiFi-Invite-Fix.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gameslocal-wifi-invite-fix-apk
+          path: review-apk/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gameslocal-wifi-invite-fix-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7

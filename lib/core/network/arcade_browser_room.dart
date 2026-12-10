@@ -6,6 +6,7 @@ import 'dart:math';
 import 'arcade_browser_games.dart';
 import 'arcade_browser_page.dart';
 import 'local_network_core.dart';
+import 'local_wifi_transport.dart';
 import 'network_message.dart';
 
 /// Serves a single LAN guest. Android runs all game rules and physics.
@@ -17,6 +18,11 @@ class ArcadeBrowserRoom {
   final String _invite = _secret();
   final String _resume = _secret();
   final Stopwatch _clock = Stopwatch()..start();
+  final _pageRequests = StreamController<bool>.broadcast();
+  bool _pageRequested = false;
+
+  bool get pageRequested => _pageRequested;
+  Stream<bool> get pageRequests => _pageRequests.stream;
   HttpServer? _server;
   WebSocket? _socket;
   String? _guestId;
@@ -45,7 +51,9 @@ class ArcadeBrowserRoom {
         host.state.connectionKind != NetworkConnectionKind.local) {
       throw StateError('Start a new local Android room first.');
     }
-    final ip = bindAddress ?? InternetAddress.tryParse(host.state.hostAddress);
+    // A room can outlive the Wi-Fi connection it was created on.
+    final ip = bindAddress ??
+        InternetAddress.tryParse(await LocalWifiTransport.currentLocalIpv4());
     if (ip == null ||
         ip.type != InternetAddressType.IPv4 ||
         ip.address == '0.0.0.0' ||
@@ -53,9 +61,9 @@ class ArcadeBrowserRoom {
       throw StateError('No reachable local IPv4 address.');
     }
     final server = await HttpServer.bind(ip, 0);
-    if (_closed) {
+    if (_closed || _server != null) {
       await server.close(force: true);
-      throw StateError('Room closed.');
+      throw StateError('Room closed or already listening.');
     }
     _server = server;
     final url = Uri(
@@ -116,7 +124,8 @@ class ArcadeBrowserRoom {
       }
       return;
     }
-    if (request.uri.path != url.path) {
+    final servesInvitation = request.uri.path == url.path;
+    if (!servesInvitation) {
       response.statusCode = HttpStatus.notFound;
     } else {
       response.headers
@@ -132,6 +141,10 @@ class ArcadeBrowserRoom {
       response.write(arcadeBrowserPage(game));
     }
     await response.close();
+    if (servesInvitation && !_closed && !_pageRequested) {
+      _pageRequested = true;
+      _pageRequests.add(true);
+    }
   }
 
   void _read(WebSocket socket, Object? raw) {
@@ -258,5 +271,6 @@ class ArcadeBrowserRoom {
     _releaseGuest();
     await _messages?.cancel();
     await _server?.close(force: true);
+    await _pageRequests.close();
   }
 }
