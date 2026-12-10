@@ -22,7 +22,8 @@ void main() {
 
       final hand51 = games.singleWhere((game) => game.id == 'hand51');
       expect(hand51.capabilities.robot, isTrue);
-      expect(hand51.capabilities.hasNetworkMode, isFalse);
+      expect(hand51.capabilities.hasNetworkMode, isTrue);
+      expect(hand51.capabilities.internet, isFalse);
     });
 
     test('the first game describes its actual offline and network entries', () {
@@ -34,21 +35,18 @@ void main() {
       expect(first.capabilities.internet, isTrue);
     });
 
-    test('hand 51 only advertises modes it really implements', () {
-      const capabilities = GameCapabilities(
-        robot: true,
-        sameDevice: false,
-        lan: false,
-        internet: false,
-        browser: false,
-      );
-
+    test(
+        'Hand 51 retains the robot and adds LAN but not Internet or same device',
+        () {
+      final capabilities = HomeScreen()
+          .games
+          .singleWhere((game) => game.id == 'hand51')
+          .capabilities;
       expect(capabilities.robot, isTrue);
       expect(capabilities.sameDevice, isFalse);
-      expect(capabilities.lan, isFalse);
+      expect(capabilities.lan, isTrue);
       expect(capabilities.internet, isFalse);
-      expect(capabilities.browser, isFalse);
-      expect(capabilities.hasNetworkMode, isFalse);
+      expect(capabilities.browser, isTrue);
     });
 
     test('air hockey exposes all implemented multiplayer modes', () {
@@ -79,6 +77,7 @@ void main() {
         'name_animal_object',
         'sheikh_beard',
         'dots_boxes',
+        'hand51',
       ]) {
         final game = games.singleWhere((candidate) => candidate.id == id);
         expect(game.capabilities.browser, isTrue, reason: id);

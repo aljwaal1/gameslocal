@@ -4,6 +4,8 @@ import '../../games/chess/chess_browser.dart';
 import '../../games/domino/domino_browser.dart';
 import '../../games/football/penalty_browser.dart';
 import '../../games/fuel_plane/fuel_plane_browser.dart';
+import '../../games/hand51/hand51_browser.dart';
+import '../../games/hand51/hand51_duel.dart';
 import '../../games/retro_road/retro_road_browser.dart';
 
 class ArcadeBrowserGame {
@@ -114,6 +116,13 @@ ArcadeBrowserGame? arcadeBrowserGameFor(String id) => switch (id) {
           snapshotActions: {'browser_penalty_state'},
           specialInput: _penaltyInput,
         ),
+      'hand51' => const ArcadeBrowserGame(
+          title: 'Hand 51',
+          instructions: 'اسحب ورقة، كوّن مجموعات بقيمة 51، ثم ارمِ ورقة واحدة.',
+          script: hand51BrowserScript,
+          snapshotActions: {'hand51_state'},
+          specialInput: _hand51Input,
+        ),
       _ => null,
     };
 
@@ -198,4 +207,9 @@ Map<String, dynamic>? _penaltyInput(Map raw) {
     'round': round,
     for (final k in ['x', 'y', 'power', 'curve']) k: raw[k]
   };
+}
+
+Map<String, dynamic>? _hand51Input(Map raw) {
+  if (raw['action'] == 'hand51_sync') return {'action': 'hand51_sync'};
+  return Hand51Command.parse(raw)?.toJson();
 }

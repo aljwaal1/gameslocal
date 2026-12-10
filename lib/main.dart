@@ -7,6 +7,7 @@ import 'core/game_room.dart';
 import 'design/app_theme.dart';
 import 'games/cards/cards_game.dart';
 import 'games/hand51/hand51_game.dart';
+import 'games/hand51/hand51_duel_screen.dart';
 import 'games/air_hockey/air_hockey_game.dart';
 import 'games/fuel_plane/fuel_plane_game.dart';
 import 'games/retro_road/retro_road_game.dart';
@@ -167,9 +168,10 @@ class HomeScreen extends StatelessWidget {
     GameDefinition(
       id: 'hand51',
       name: 'Hand 51',
-      playersText: 'ضد الروبوت',
-      status: '13 ورقة • جوكران • 3 جولات على الأقل ضد الروبوت',
-      capabilities: const GameCapabilities(robot: true),
+      playersText: 'لاعبان على Wi-Fi أو ضد الروبوت',
+      status: '13 ورقة • جوكران • 3 جولات • أندرويد أو Safari',
+      capabilities:
+          const GameCapabilities(robot: true, lan: true, browser: true),
       instructions: GameInstructions(
         objective: 'كوّن مجموعات وتسلسلات وتخلّص من أوراقك بأقل عقوبة.',
         controls:
@@ -177,7 +179,9 @@ class HomeScreen extends StatelessWidget {
         keyRule:
             'اجمع 51 نقطة على الأقل قبل تأكيد الفتح. للرمي، حدّد ورقة واحدة ثم اضغط «ارمِ».',
       ),
-      builder: (_, networkCore) => Hand51GameScreen(networkCore: networkCore),
+      builder: (_, networkCore) => networkCore == null
+          ? const Hand51GameScreen()
+          : Hand51DuelScreen(network: networkCore),
     ),
     GameDefinition(
       id: 'air_hockey',

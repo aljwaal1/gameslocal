@@ -6,11 +6,12 @@ import 'network_message.dart';
 import 'network_transport.dart';
 
 class LocalWifiTransport implements NetworkTransport {
-  LocalWifiTransport({required this.gameId});
+  LocalWifiTransport({required this.gameId, this.bindSenderToSocket = false});
 
   static const int defaultPort = 40444;
 
   final String gameId;
+  final bool bindSenderToSocket;
   final StreamController<NetworkMessage> _messagesController =
       StreamController<NetworkMessage>.broadcast();
   final StreamController<String> _statusController =
@@ -102,6 +103,15 @@ class LocalWifiTransport implements NetworkTransport {
     _write(socket, line);
   }
 
+  void sendToPlayer(String playerId, NetworkMessage message) {
+    if (_disposed || _server == null || !bindSenderToSocket) return;
+    for (final entry in _socketPlayerIds.entries.toList(growable: false)) {
+      if (entry.value != playerId) continue;
+      _write(entry.key, jsonEncode(message.toJson()));
+      return;
+    }
+  }
+
   void _attachHostClient(Socket socket) {
     socket.setOption(SocketOption.tcpNoDelay, true);
     _hostClients[socket] = _listenToSocket(socket, relayFromHostClient: true);
@@ -120,12 +130,24 @@ class LocalWifiTransport implements NetworkTransport {
             final NetworkMessage? message = _decodeLine(line);
             if (message == null) return;
 
-            if (relayFromHostClient && message.senderId.isNotEmpty) {
-              _socketPlayerIds[socket] = message.senderId;
+            if (relayFromHostClient) {
+              if (bindSenderToSocket) {
+                final current = _socketPlayerIds[socket];
+                if (message.gameId != gameId ||
+                    message.senderId.isEmpty ||
+                    (current == null &&
+                        (message.type != NetworkMessageType.playerJoined ||
+                            _socketPlayerIds
+                                .containsValue(message.senderId))) ||
+                    (current != null && current != message.senderId)) return;
+              }
+              if (message.senderId.isNotEmpty) {
+                _socketPlayerIds[socket] = message.senderId;
+              }
             }
             _emitMessage(message);
 
-            if (relayFromHostClient) {
+            if (relayFromHostClient && !bindSenderToSocket) {
               for (final Socket other in List<Socket>.from(_hostClients.keys)) {
                 if (other != socket) _write(other, line);
               }

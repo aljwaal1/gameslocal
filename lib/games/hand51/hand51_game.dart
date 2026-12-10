@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'hand51_card_layout.dart';
 import 'hand51_card_face.dart';
+import 'hand51_rules.dart';
 import '../cards/card_suit_glyph.dart';
 import '../cards/card_table_viewport.dart';
 import 'package:flutter/material.dart';
@@ -44,7 +45,7 @@ class _Hand51GameScreenState extends State<Hand51GameScreen> {
     super.dispose();
   }
 
-  int value(_C c) => c.joker || c.rank == 1 ? 11 : (c.rank >= 10 ? 10 : c.rank);
+  int value(_C c) => Hand51Rules.points(c.rank, c.joker);
   int penalty(List<_C> h, bool opened) =>
       opened ? h.fold(0, (s, c) => s + value(c)) : 100;
 
@@ -141,32 +142,8 @@ class _Hand51GameScreenState extends State<Hand51GameScreen> {
     if (mounted) setState(() {});
   }
 
-  bool sameRank(List<_C> x) {
-    if (x.length < 3) return false;
-    final n = x.where((c) => !c.joker).toList();
-    if (n.isEmpty) return true;
-    return n.every((c) => c.rank == n.first.rank);
-  }
-
-  bool sequence(List<_C> x) {
-    if (x.length < 3) return false;
-    final n = x.where((c) => !c.joker).toList();
-    if (n.isEmpty) return true;
-    if (n.map((c) => c.suit).toSet().length != 1) return false;
-    final jok = x.where((c) => c.joker).length;
-    bool fits(List<int> r) {
-      r.sort();
-      if (r.toSet().length != r.length) return false;
-      int gaps = 0;
-      for (int i = 1; i < r.length; i++) gaps += r[i] - r[i - 1] - 1;
-      return gaps <= jok;
-    }
-
-    if (fits(n.map((c) => c.rank).toList())) return true;
-    return fits(n.map((c) => c.rank == 1 ? 14 : c.rank).toList()); // A after K
-  }
-
-  bool valid(List<_C> x) => sameRank(x) || sequence(x);
+  bool valid(List<_C> cards) => Hand51Rules.valid(
+      cards.map((c) => (suit: c.suit, rank: c.rank, joker: c.joker)).toList());
 
   void meld() {
     final x = picks;

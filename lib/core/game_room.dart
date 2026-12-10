@@ -180,7 +180,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       ),
     ).then((_) async {
       _opened = false;
-      if (!mounted || _browserRoom == null) return;
+      final finishedHand51Duel = useNetwork && widget.game.id == 'hand51';
+      if (!mounted || (_browserRoom == null && !finishedHand51Duel)) return;
       await _closeBrowserRoom();
       if (mounted) await networkCore.reset(connectionKind: _connectionKind);
     });
