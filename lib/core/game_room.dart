@@ -1,11 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../design/app_theme.dart';
 import 'app_settings.dart';
 import 'game_definition.dart';
 import 'game_help.dart';
+import 'network/arcade_browser_games.dart';
+import 'network/arcade_browser_room.dart';
 import 'network/local_network_core.dart';
 import 'network/local_room_discovery.dart';
 import 'network/local_wifi_transport.dart';
@@ -32,6 +36,9 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   bool _opened = false;
   bool _searching = false;
   bool _joining = false;
+  bool _preparingBrowser = false;
+  ArcadeBrowserRoom? _browserRoom;
+  Uri? _browserUrl;
   List<DiscoveredRoom> _rooms = const <DiscoveredRoom>[];
 
   bool get _isNameGame => widget.game.id == 'name_animal_object';
@@ -70,6 +77,12 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   bool get _supportsBrowserQr => widget.game.capabilities.browser;
 
+  ArcadeBrowserGame? get _arcadeBrowserGame =>
+      _supportsBrowserQr ? arcadeBrowserGameFor(widget.game.id) : null;
+
+  bool get _usesInGameBrowserQr =>
+      _supportsBrowserQr && _arcadeBrowserGame == null;
+
   Color get _accent {
     switch (widget.game.id) {
       case 'football_penalties':
@@ -101,7 +114,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       _connectionKind = NetworkConnectionKind.internet;
     }
     _playerNameController.text = AppSettingsController.instance.playerName;
-    networkCore = LocalNetworkCore(gameId: widget.game.id);
+    networkCore = LocalNetworkCore(
+      gameId: widget.game.id,
+      maxLocalPlayers: _arcadeBrowserGame == null ? 12 : 2,
+    );
     _subscription = networkCore.messages.listen((NetworkMessage message) {
       if (message.type == NetworkMessageType.startGame && !_opened) {
         _openGame(useNetwork: true);
@@ -148,6 +164,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     _internetRoomController.dispose();
     _playerNameController.dispose();
     unawaited(_discovery.dispose());
+    unawaited(_closeBrowserRoom());
     networkCore.dispose();
     super.dispose();
   }
@@ -161,8 +178,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
         builder: (BuildContext context) =>
             widget.game.builder(context, useNetwork ? networkCore : null),
       ),
-    ).then((_) {
+    ).then((_) async {
       _opened = false;
+      if (!mounted || _browserRoom == null) return;
+      await _closeBrowserRoom();
+      if (mounted) await networkCore.reset(connectionKind: _connectionKind);
     });
   }
 
@@ -171,14 +191,115 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     if (state.mode == LocalNetworkMode.host &&
         (state.status == LocalNetworkStatus.ready ||
             state.status == LocalNetworkStatus.connected)) {
+      final isBrowserArcade = _arcadeBrowserGame != null &&
+          state.connectionKind == NetworkConnectionKind.local;
+      if (isBrowserArcade && !state.players.any((p) => !p.isHost && p.isReady))
+        return;
       networkCore.startGame();
     } else if (!_isNameGame && state.mode == LocalNetworkMode.idle) {
       _openGame(useNetwork: false);
     }
   }
 
+  Future<void> _closeBrowserRoom() async {
+    final room = _browserRoom;
+    _browserRoom = null;
+    _browserUrl = null;
+    await room?.close();
+  }
+
+  Future<void> _showBrowserInvitation() async {
+    final spec = _arcadeBrowserGame;
+    final active = networkCore.state;
+    if (spec == null ||
+        _preparingBrowser ||
+        active.mode != LocalNetworkMode.host ||
+        active.connectionKind != NetworkConnectionKind.local) return;
+    var url = _browserUrl;
+    if (url == null) {
+      if (active.players.length >= 2) return;
+      setState(() => _preparingBrowser = true);
+      final room = ArcadeBrowserRoom(host: networkCore, game: spec);
+      _browserRoom = room;
+      try {
+        url = await room.start();
+        if (!mounted || !identical(room, _browserRoom)) return;
+        _browserUrl = url;
+      } on Object {
+        if (identical(room, _browserRoom)) await _closeBrowserRoom();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content:
+                Text('تعذّر إنشاء الدعوة. تأكد من اتصال أندرويد بالـWi-Fi.'),
+          ));
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => _preparingBrowser = false);
+      }
+    }
+    final invite = url.toString();
+    if (!mounted) return;
+    final start = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StreamBuilder<LocalNetworkState>(
+        stream: networkCore.stateStream,
+        initialData: networkCore.state,
+        builder: (context, snapshot) {
+          final players = snapshot.data?.players ?? const <LocalPlayer>[];
+          final connected =
+              players.any((player) => !player.isHost && player.isReady);
+          return AlertDialog(
+            scrollable: true,
+            title: const Text('دعوة لاعب من الآيفون'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('على نفس الـWi-Fi، امسح الرمز وافتحه في Safari. '
+                    'لا يحتاج اللاعب إلى تثبيت تطبيق.'),
+                const SizedBox(height: 12),
+                Semantics(
+                  label: 'رمز دعوة غرفة اللعب',
+                  child: QrImageView(
+                    data: invite,
+                    size: 186,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(connected
+                    ? 'انضم لاعب. الغرفة جاهزة.'
+                    : 'بانتظار انضمام اللاعب…'),
+                TextButton.icon(
+                  onPressed: () =>
+                      Clipboard.setData(ClipboardData(text: invite)),
+                  icon: const Icon(Icons.copy_rounded, size: 17),
+                  label: const Text('نسخ الرابط'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('رجوع'),
+              ),
+              FilledButton(
+                onPressed:
+                    connected ? () => Navigator.pop(dialogContext, true) : null,
+                child: const Text('بدء المباراة'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (mounted && start == true && networkCore.state.players.length >= 2)
+      _start();
+  }
+
   Future<void> _changeMode(bool host) async {
     if (_isHost == host) return;
+    await _closeBrowserRoom();
     if (networkCore.state.mode != LocalNetworkMode.idle) {
       await networkCore.reset(connectionKind: _connectionKind);
     }
@@ -194,6 +315,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   Future<void> _changeConnectionKind(NetworkConnectionKind kind) async {
     if (_connectionKind == kind) return;
+    await _closeBrowserRoom();
     if (networkCore.state.mode != LocalNetworkMode.idle) {
       await networkCore.reset(connectionKind: kind);
     }
@@ -290,6 +412,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     setState(() => _joining = true);
     try {
       if (state.mode == LocalNetworkMode.host) {
+        await _closeBrowserRoom();
         if (state.connectionKind == NetworkConnectionKind.internet) {
           await networkCore.createInternetRoom(
             playerName: _playerNameController.text,
@@ -633,9 +756,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                   Text(
                     state.connectionKind == NetworkConnectionKind.internet
                         ? 'شارك هذا الرمز؛ يمكن الانضمام من أي شبكة'
-                        : _supportsBrowserQr
+                        : _usesInGameBrowserQr
                             ? 'افتح QR الكبير وشاركه قبل ظهور لوحة اللعب'
-                            : 'شارك الرمز مع اللاعب الموجود على نفس الشبكة',
+                            : _arcadeBrowserGame != null
+                                ? 'شارك دعوة Safari أو اختر الانضمام من تطبيق أندرويد'
+                                : 'شارك الرمز مع اللاعب الموجود على نفس الشبكة',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white60, fontSize: 10),
                   ),
@@ -978,10 +1103,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
               (state.status == LocalNetworkStatus.ready ||
                   state.status == LocalNetworkStatus.connected);
           final bool canStart = hostReady &&
-              (_supportsBrowserQr &&
+              (_usesInGameBrowserQr &&
                       state.connectionKind == NetworkConnectionKind.local
                   ? state.players.isNotEmpty
-                  : state.players.length >= 2);
+                  : state.players.any((p) => !p.isHost && p.isReady));
           final bool operationPending =
               state.status == LocalNetworkStatus.preparing || _joining;
           final bool canRetry =
@@ -1266,6 +1391,23 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                           _playerStrip(state),
                           if (_isHost) ...<Widget>[
                             const SizedBox(height: 14),
+                            if (hostReady &&
+                                _arcadeBrowserGame != null &&
+                                state.connectionKind ==
+                                    NetworkConnectionKind.local) ...<Widget>[
+                              OutlinedButton.icon(
+                                onPressed: _preparingBrowser ||
+                                        (state.players.length >= 2 &&
+                                            _browserRoom == null)
+                                    ? null
+                                    : _showBrowserInvitation,
+                                icon: const Icon(Icons.qr_code_2_rounded),
+                                label: Text(_preparingBrowser
+                                    ? 'جارٍ تجهيز الدعوة…'
+                                    : 'دعوة الآيفون عبر Safari'),
+                              ),
+                              const SizedBox(height: 8),
+                            ],
                             FilledButton.icon(
                               style: FilledButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(
@@ -1277,7 +1419,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                               icon: const Icon(Icons.play_arrow_rounded),
                               label: Text(
                                 canStart
-                                    ? (_supportsBrowserQr &&
+                                    ? (_usesInGameBrowserQr &&
                                             state.connectionKind ==
                                                 NetworkConnectionKind.local
                                         ? 'فتح QR الكبير قبل اللعبة'

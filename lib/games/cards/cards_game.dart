@@ -57,6 +57,8 @@ class _CardsGameScreenState extends State<CardsGameScreen> {
   bool _networkRoundReady = false;
   bool _resetScoreForSeed = true;
   int roundSeed = 0;
+  bool _browserMatch = false;
+  int _browserRevision = 0;
 
   List<PlayingCardModel> deck = [];
   List<PlayingCardModel> table = [];
@@ -110,28 +112,28 @@ class _CardsGameScreenState extends State<CardsGameScreen> {
   @override
   void initState() {
     super.initState();
-    networkSubscription =
-        widget.networkCore?.messages.listen(_handleNetworkMessage);
+    networkSubscription = widget.networkCore?.messages.listen(
+      _handleNetworkMessage,
+    );
+    _browserMatch = isHost && widget.networkCore!.hasLocalBrowserGuest;
+    if (_browserMatch) _networkRoundReady = true;
     if (!isNetworkGame || isHost) {
       newRound(resetScore: true);
     } else {
       message = 'بانتظار مزامنة توزيع الأوراق';
     }
-    if (isNetworkGame) {
+    if (isNetworkGame && !_browserMatch) {
       // A host can announce its seed before the guest screen opens. Keep
       // its hand locked until the guest's existing state request arrives.
-      _initialSyncTimer = Timer(
-        Duration(milliseconds: isHost ? 250 : 300),
-        () {
-          _initialSyncTimer = null;
-          if (!mounted) return;
-          if (isHost) {
-            _sendRoundStart(resetScore: _resetScoreForSeed);
-          } else {
-            _requestRoundState();
-          }
-        },
-      );
+      _initialSyncTimer = Timer(Duration(milliseconds: isHost ? 250 : 300), () {
+        _initialSyncTimer = null;
+        if (!mounted) return;
+        if (isHost) {
+          _sendRoundStart(resetScore: _resetScoreForSeed);
+        } else {
+          _requestRoundState();
+        }
+      });
     }
   }
 
@@ -202,17 +204,42 @@ class _CardsGameScreenState extends State<CardsGameScreen> {
             : (isLocalTurn ? 'دورك: اختر ورقة' : 'بانتظار اللاعب الآخر'))
         : 'دورك: اختر ورقة متشابهة للالتقاط أو السرقة';
     setState(() {});
+    _publishBrowserState(advance: true);
+  }
+
+  void _publishBrowserState({bool advance = false}) {
+    if (!_browserMatch || !isHost) return;
+    if (advance) _browserRevision++;
+    Map<String, String> face(PlayingCardModel card) => {
+          'rank': card.rank,
+          'suit': card.suit,
+        };
+    final lastFace = _lastCaptureFace;
+    widget.networkCore!.publishLocalBrowserState(<String, dynamic>{
+      'action': 'browser_cards_state',
+      'revision': _browserRevision,
+      'hand': botHand.map(face).toList(growable: false),
+      'table': table.map(face).toList(growable: false),
+      'lastCapture': lastFace == null ? null : face(lastFace),
+      'lastCaptureByGuest': lastCollector == LastCollector.bot,
+      'opponentCount': playerHand.length,
+      'opponentScore': playerScore,
+      'guestScore': botScore,
+      'guestTurn': !playerTurn && !roundFinished,
+      'roundFinished': roundFinished,
+    });
   }
 
   void _requestRoundState() {
     if (!isNetworkGame) return;
-    widget.networkCore!.sendMove(
-        <String, dynamic>{'game': 'cards', 'action': 'stateRequest'},
-        senderId: localPlayerId);
+    widget.networkCore!.sendMove(<String, dynamic>{
+      'game': 'cards',
+      'action': 'stateRequest',
+    }, senderId: localPlayerId);
   }
 
   void _sendRoundStart({bool resetScore = false}) {
-    if (!isNetworkGame || !isHost) return;
+    if (!isNetworkGame || !isHost || _browserMatch) return;
     widget.networkCore!.sendMove(<String, dynamic>{
       'game': 'cards',
       'action': 'start',
@@ -222,20 +249,33 @@ class _CardsGameScreenState extends State<CardsGameScreen> {
   }
 
   void _sendCard(PlayingCardModel card) {
+    if (_browserMatch) return;
     widget.networkCore?.sendMove(<String, dynamic>{
       'game': 'cards',
       'action': 'play',
       'rank': card.rank,
-      'suit': card.suit
+      'suit': card.suit,
     }, senderId: localPlayerId);
   }
 
   void _handleNetworkMessage(NetworkMessage networkMessage) {
     if (!mounted ||
         networkMessage.type != NetworkMessageType.move ||
-        networkMessage.senderId == localPlayerId ||
-        networkMessage.payload['game'] != 'cards') return;
+        networkMessage.senderId == localPlayerId) return;
     final p = networkMessage.payload;
+    if (_browserMatch) {
+      if (!widget.networkCore!.isLocalBrowserPlayer(networkMessage.senderId) ||
+          p['action'] != 'browser_cards_play') {
+        return;
+      }
+      if (roundFinished || playerTurn || p['revision'] != _browserRevision) {
+        _publishBrowserState();
+        return;
+      }
+      if (!_playRemoteCard(p)) _publishBrowserState();
+      return;
+    }
+    if (p['game'] != 'cards') return;
     if (p['action'] == 'stateRequest') {
       if (!isHost) return;
       _initialSyncTimer?.cancel();
@@ -251,8 +291,9 @@ class _CardsGameScreenState extends State<CardsGameScreen> {
     }
     if (p['action'] == 'start') {
       if (isHost) return;
-      final hosts =
-          widget.networkCore!.state.players.where((player) => player.isHost);
+      final hosts = widget.networkCore!.state.players.where(
+        (player) => player.isHost,
+      );
       if (hosts.isNotEmpty &&
           !hosts.any((host) => host.id == networkMessage.senderId)) {
         return;
@@ -275,17 +316,29 @@ class _CardsGameScreenState extends State<CardsGameScreen> {
         !_networkRoundReady ||
         isLocalTurn ||
         roundFinished) return;
+    _playRemoteCard(p);
+  }
+
+  bool _playRemoteCard(Map<String, dynamic> p) {
     final remoteHand = isHost ? botHand : playerHand;
-    final index = remoteHand
-        .indexWhere((card) => card.rank == p['rank'] && card.suit == p['suit']);
-    if (index < 0) return;
-    playCard(remoteHand[index], remoteHand, isHost ? botPile : playerPile,
-        isHost ? playerPile : botPile,
-        isPlayer: !isHost);
-    if (checkRoundEnd()) return;
-    playerTurn = !playerTurn;
-    message += isLocalTurn ? ' • دورك' : ' • بانتظار اللاعب الآخر';
-    setState(() {});
+    final index = remoteHand.indexWhere(
+      (card) => card.rank == p['rank'] && card.suit == p['suit'],
+    );
+    if (index < 0) return false;
+    playCard(
+      remoteHand[index],
+      remoteHand,
+      isHost ? botPile : playerPile,
+      isHost ? playerPile : botPile,
+      isPlayer: !isHost,
+    );
+    if (!checkRoundEnd()) {
+      playerTurn = !playerTurn;
+      message += isLocalTurn ? ' • دورك' : ' • بانتظار اللاعب الآخر';
+      setState(() {});
+    }
+    _publishBrowserState(advance: true);
+    return true;
   }
 
   void _startNextRound() {
@@ -323,13 +376,22 @@ class _CardsGameScreenState extends State<CardsGameScreen> {
     GameFeedback.move(GameAudioTheme.cards);
     final ownPile = isNetworkGame && !isHost ? botPile : playerPile;
     final opponentPile = isNetworkGame && !isHost ? playerPile : botPile;
-    playCard(card, localHand, ownPile, opponentPile,
-        isPlayer: !isNetworkGame || isHost);
+    playCard(
+      card,
+      localHand,
+      ownPile,
+      opponentPile,
+      isPlayer: !isNetworkGame || isHost,
+    );
     if (isNetworkGame) _sendCard(card);
-    if (checkRoundEnd()) return;
+    if (checkRoundEnd()) {
+      _publishBrowserState(advance: true);
+      return;
+    }
     playerTurn = !playerTurn;
     message = isNetworkGame ? 'بانتظار اللاعب الآخر' : 'الكمبيوتر يفكر...';
     setState(() {});
+    _publishBrowserState(advance: true);
     if (!isNetworkGame) {
       _botTurnTimer?.cancel();
       _botTurnTimer = Timer(const Duration(milliseconds: 550), () {

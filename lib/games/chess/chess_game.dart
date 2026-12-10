@@ -104,6 +104,40 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
     targets = <int>[];
     message = isNetworkGame && !isHost ? 'بانتظار نقلة الأبيض' : 'دور الأبيض';
     if (mounted) setState(() {});
+    _publishBrowserState();
+  }
+
+  void _publishBrowserState() {
+    final core = widget.networkCore;
+    if (core == null || !isHost) return;
+    const white = {'♔': 'K', '♕': 'Q', '♖': 'R', '♗': 'B', '♘': 'N', '♙': 'P'};
+    const black = {'♚': 'k', '♛': 'q', '♜': 'r', '♝': 'b', '♞': 'n', '♟': 'p'};
+    final last = _displayMoveHistory.lastOrNull;
+    core.publishLocalBrowserState(<String, dynamic>{
+      'action': 'browser_chess_state',
+      'board': board
+          .map(
+            (piece) => piece == null
+                ? '.'
+                : (white[piece.symbol] ?? black[piece.symbol] ?? '.'),
+          )
+          .join(),
+      'turn': turn.name,
+      'checked': _isKingInCheck(turn),
+      'finished': _gameFinished,
+      'message': message,
+      'moveCount': moveCount,
+      'last': last == null ? null : <int>[last.$1, last.$2],
+      'legal': List<List<int>>.generate(board.length, (index) {
+        final piece = board[index];
+        return turn == ChessSide.black &&
+                !_gameFinished &&
+                piece != null &&
+                piece.side == ChessSide.black
+            ? _legalMoves(index, piece)
+            : const <int>[];
+      }),
+    });
   }
 
   void _tap(int index) {
@@ -164,6 +198,7 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
     targets = <int>[];
     turn = turn == ChessSide.white ? ChessSide.black : ChessSide.white;
     _updateStatus();
+    _publishBrowserState();
     if (notifyPeer) {
       widget.networkCore?.sendMove(
         <String, dynamic>{'action': 'chess_move', 'from': from, 'to': to},
@@ -204,7 +239,13 @@ class _ChessGameScreenState extends State<ChessGameScreen> {
     }
     if (networkMessage.type != NetworkMessageType.move) return;
     final payload = networkMessage.payload;
-    if (payload['action'] == 'chess_move') {
+    if (payload['action'] == 'browser_chess_state_request') {
+      if (widget.networkCore?.isLocalBrowserPlayer(networkMessage.senderId) ??
+          false) {
+        _publishBrowserState();
+      }
+    } else if (payload['action'] == 'chess_move') {
+      if (turn == localSide || _gameFinished) return;
       final from = _squareFromPayload(payload['from']);
       final to = _squareFromPayload(payload['to']);
       if (from != null && to != null) _makeMove(from, to, notifyPeer: false);

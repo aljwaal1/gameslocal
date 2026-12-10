@@ -112,7 +112,7 @@ class LocalNetworkState {
 }
 
 class LocalNetworkCore {
-  LocalNetworkCore({required this.gameId}) {
+  LocalNetworkCore({required this.gameId, this.maxLocalPlayers = 12}) {
     _activeCores[gameId] = this;
     _transport = LocalWifiTransport(gameId: gameId);
     _bindTransport();
@@ -123,8 +123,17 @@ class LocalNetworkCore {
         _transport.status.listen((String statusMessage) {
       _emit(_state.copyWith(message: statusMessage));
     });
-    _transportMessageSubscription =
-        _transport.messages.listen(_handleIncomingMessage);
+    _transportMessageSubscription = _transport.messages.listen((message) {
+      if (maxLocalPlayers < 12 &&
+          _state.mode == LocalNetworkMode.host &&
+          _state.connectionKind == NetworkConnectionKind.local &&
+          (message.senderId == _localPlayerId ||
+              message.senderId == _browserPlayerId ||
+              message.type == NetworkMessageType.startGame)) {
+        return;
+      }
+      _handleIncomingMessage(message);
+    });
   }
 
   static final Map<String, LocalNetworkCore> _activeCores =
@@ -133,6 +142,9 @@ class LocalNetworkCore {
   static LocalNetworkCore? activeFor(String gameId) => _activeCores[gameId];
 
   final String gameId;
+  final int maxLocalPlayers;
+  String? _browserPlayerId;
+  bool _browserOwnsMatchSeat = false;
   final StreamController<LocalNetworkState> _stateController =
       StreamController<LocalNetworkState>.broadcast();
   final StreamController<NetworkMessage> _messageController =
@@ -477,7 +489,73 @@ class LocalNetworkCore {
     if (_state.mode == LocalNetworkMode.host) _broadcastRoster();
   }
 
+  bool get hasLocalBrowserGuest => _browserPlayerId != null;
+
+  bool isLocalBrowserPlayer(String id) => _browserPlayerId == id;
+
+  /// A guest-facing projection that must never cross the native transport.
+  void publishLocalBrowserState(Map<String, dynamic> payload) {
+    if (_state.mode != LocalNetworkMode.host ||
+        _state.connectionKind != NetworkConnectionKind.local ||
+        !hasLocalBrowserGuest) return;
+    _publish(NetworkMessage(
+      type: NetworkMessageType.move,
+      gameId: gameId,
+      senderId: localPlayerId,
+      payload: payload,
+    ));
+  }
+
+  /// Admits one browser into the same authoritative LAN roster as native peers.
+  // The browser gateway owns the opaque invite and validates the action schema.
+  String? attachLocalBrowserPlayer(String name) {
+    final cleaned = name.trim();
+    if (_state.mode != LocalNetworkMode.host ||
+        _state.connectionKind != NetworkConnectionKind.local ||
+        (_state.status != LocalNetworkStatus.ready &&
+            _state.status != LocalNetworkStatus.connected) ||
+        _browserPlayerId != null ||
+        _state.players.length >= maxLocalPlayers ||
+        cleaned.isEmpty) {
+      return null;
+    }
+    final id = 'browser-${DateTime.now().microsecondsSinceEpoch}';
+    _browserPlayerId = id;
+    _handleIncomingMessage(NetworkMessage(
+      type: NetworkMessageType.playerJoined,
+      gameId: gameId,
+      senderId: id,
+      payload: {'name': cleaned},
+    ));
+    return id;
+  }
+
+  void submitLocalBrowserMove(String id, Map<String, dynamic> data) {
+    if (_browserPlayerId != id || _state.mode != LocalNetworkMode.host) return;
+    final message = NetworkMessage(
+      type: NetworkMessageType.move,
+      gameId: gameId,
+      senderId: id,
+      payload: data,
+    );
+    _handleIncomingMessage(message);
+  }
+
+  void detachLocalBrowserPlayer(String id) {
+    if (_browserPlayerId != id) return;
+    _browserPlayerId = null;
+    _handleIncomingMessage(NetworkMessage(
+      type: NetworkMessageType.disconnect,
+      gameId: gameId,
+      senderId: id,
+    ));
+  }
+
   void startGame() {
+    if (_state.mode == LocalNetworkMode.host &&
+        _state.connectionKind == NetworkConnectionKind.local) {
+      _browserOwnsMatchSeat = hasLocalBrowserGuest;
+    }
     _sendAndPublish(NetworkMessage(
       type: NetworkMessageType.startGame,
       gameId: gameId,
@@ -561,6 +639,8 @@ class LocalNetworkCore {
     }
     await _replaceTransport(LocalWifiTransport(gameId: gameId));
     _localPlayerId = 'system';
+    _browserPlayerId = null;
+    _browserOwnsMatchSeat = false;
     _seenMessageKeys.clear();
     _seenMessageOrder.clear();
     _emit(LocalNetworkState.idle().copyWith(connectionKind: connectionKind));
@@ -568,6 +648,19 @@ class LocalNetworkCore {
 
   void _handleIncomingMessage(NetworkMessage message) {
     if (message.gameId != gameId) return;
+    final cappedLocalHost = _state.mode == LocalNetworkMode.host &&
+        _state.connectionKind == NetworkConnectionKind.local &&
+        maxLocalPlayers < 12;
+    if (cappedLocalHost &&
+        message.type == NetworkMessageType.playerJoined &&
+        _browserOwnsMatchSeat &&
+        message.senderId != _browserPlayerId) {
+      _broadcastRoster();
+      return;
+    }
+    if (cappedLocalHost &&
+        message.type == NetworkMessageType.move &&
+        !_state.players.any((player) => player.id == message.senderId)) return;
     final String messageKey = '${message.senderId}|${message.type.name}|'
         '${message.createdAt.microsecondsSinceEpoch}|${message.payload['action'] ?? ''}';
     if (!_seenMessageKeys.add(messageKey)) return;
@@ -601,7 +694,10 @@ class LocalNetworkCore {
     if (message.type == NetworkMessageType.playerJoined) {
       final bool alreadyExists = _state.players
           .any((LocalPlayer player) => player.id == message.senderId);
-      if (!alreadyExists && _state.players.length < 12) {
+      final capacity = _state.connectionKind == NetworkConnectionKind.local
+          ? maxLocalPlayers
+          : 12;
+      if (!alreadyExists && _state.players.length < capacity) {
         final String name = (message.payload['name'] ?? '').toString().trim();
         _emit(_state.copyWith(
           status: LocalNetworkStatus.connected,
@@ -616,8 +712,8 @@ class LocalNetworkCore {
           ],
           message: 'انضم لاعب جديد — العدد ${_state.players.length + 1}.',
         ));
-        _broadcastRoster();
       }
+      _broadcastRoster();
     } else if (message.type == NetworkMessageType.hello) {
       final String name = (message.payload['name'] ?? '').toString().trim();
       if (name.isNotEmpty) {
@@ -675,6 +771,16 @@ class LocalNetworkCore {
         .where((LocalPlayer player) => player.id.isNotEmpty)
         .toList(growable: false);
     if (players.isEmpty) return;
+    if (maxLocalPlayers < 12 &&
+        _state.mode == LocalNetworkMode.client &&
+        _state.connectionKind == NetworkConnectionKind.local &&
+        !players.any((player) => player.id == _localPlayerId)) {
+      _emit(_state.copyWith(
+        status: LocalNetworkStatus.error,
+        message: 'مقعد الضيف مشغول. اختر غرفة أخرى.',
+      ));
+      return;
+    }
     _emit(_state.copyWith(
       status: LocalNetworkStatus.connected,
       players: players,
