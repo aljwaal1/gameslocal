@@ -1,0 +1,73 @@
+name: GamesLocal Safari LAN Review APK
+
+on:
+  push:
+    branches: [review/local-safari-arcade-dec10]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+      - name: Analyze and test source
+        run: |
+          set -euo pipefail
+          mkdir diagnostics
+          printf 'Source SHA: %s\n' "$GITHUB_SHA" | tee diagnostics/source.txt
+          flutter --version | tee diagnostics/flutter.txt
+          python3 tools/verify_arcade_scripts.py | tee diagnostics/javascript.txt
+          flutter pub get --enforce-lockfile
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze --no-fatal-infos --no-fatal-warnings | tee diagnostics/analyze.txt
+          flutter test --reporter expanded | tee diagnostics/tests.txt
+      - name: Build Android release-mode review package
+        run: |
+          set -euo pipefail
+          flutter create --platforms=android --org com.explapp --no-pub .
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          source = manifest.read_text(encoding='utf-8')
+          marker = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+          assert marker in source
+          permissions = ('INTERNET', 'ACCESS_NETWORK_STATE', 'ACCESS_WIFI_STATE', 'CHANGE_WIFI_MULTICAST_STATE')
+          additions = ['    <uses-permission android:name="android.permission.' + name + '" />'
+                       for name in permissions if 'android.permission.' + name + '"' not in source]
+          manifest.write_text(source.replace(marker, marker + '\n' + '\n'.join(additions), 1), encoding='utf-8')
+          PY
+          flutter build apk --release | tee diagnostics/build.txt
+          mkdir -p review-apk
+          cp build/app/outputs/flutter-apk/app-release.apk review-apk/GamesLocal-Safari-LAN-Review.apk
+          cd review-apk
+          unzip -tq GamesLocal-Safari-LAN-Review.apk
+          tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools_dir/apksigner" verify --verbose --print-certs GamesLocal-Safari-LAN-Review.apk | tee ../diagnostics/signature.txt
+          "$tools_dir/aapt" dump badging GamesLocal-Safari-LAN-Review.apk > ../diagnostics/badging.txt
+          sha256sum GamesLocal-Safari-LAN-Review.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gameslocal-safari-lan-review-apk
+          path: review-apk/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gameslocal-safari-lan-review-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7

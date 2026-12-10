@@ -27,6 +27,11 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
   Timer? _botTimer;
   Timer? _networkStartupTimer;
   bool _networkRoundReady = false;
+  late final bool _browserMatch;
+  int _browserRevision = 0;
+  bool? _roundHostWinner;
+  int _roundPoints = 0;
+  bool _roundBlocked = false;
   static const _syncingRound = 'جارٍ مزامنة الجولة مع اللاعب الآخر…';
   int roundSeed = 0;
   List<DominoTile> stock = <DominoTile>[];
@@ -67,8 +72,14 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
     super.initState();
     networkSubscription =
         widget.networkCore?.messages.listen(_handleNetworkMessage);
+    _browserMatch = isHost && widget.networkCore!.hasLocalBrowserGuest;
+    if (_browserMatch) _networkRoundReady = true;
     if (!isNetworkGame || isHost) startRound(resetScore: true);
-    if (isNetworkGame && isHost) {
+    if (_browserMatch) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _publishBrowserState(advance: false);
+      });
+    } else if (isNetworkGame && isHost) {
       _networkStartupTimer =
           Timer(const Duration(milliseconds: 250), _sendRoundStart);
     } else if (isNetworkGame) {
@@ -108,6 +119,9 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
         ]) ==
         0;
     roundFinished = false;
+    _roundHostWinner = null;
+    _roundPoints = 0;
+    _roundBlocked = false;
     if (resetScore) {
       playerScore = 0;
       botScore = 0;
@@ -119,6 +133,7 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
             ? 'الجولة $roundNumber: دورك، اختر قطعة مناسبة'
             : 'الجولة $roundNumber: الكمبيوتر يبدأ...');
     setState(() {});
+    _publishBrowserState();
     if (!isNetworkGame && !playerTurn) {
       _scheduleBotMove(const Duration(milliseconds: 500));
     }
@@ -137,7 +152,7 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
   }
 
   void _sendRoundStart() {
-    if (!mounted || !isNetworkGame || !isHost) return;
+    if (!mounted || !isNetworkGame || !isHost || _browserMatch) return;
     _networkStartupTimer?.cancel();
     widget.networkCore!.sendMove(<String, dynamic>{
       'game': 'domino',
@@ -148,13 +163,52 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
   }
 
   void _sendDominoAction(String action, {DominoTile? tile}) {
-    if (!isNetworkGame) return;
+    if (!isNetworkGame || _browserMatch) return;
     widget.networkCore!.sendMove(<String, dynamic>{
       'game': 'domino',
       'action': action,
       if (tile != null) 'left': tile.left,
       if (tile != null) 'right': tile.right,
     }, senderId: localPlayerId);
+  }
+
+  // This snapshot is for the authenticated browser seat, never the LAN
+  // broadcast. Neither the deal seed nor the host hand/stock order is shared.
+  void _publishBrowserState({bool advance = true}) {
+    if (!_browserMatch) return;
+    if (advance) _browserRevision++;
+    final guestCanPlay = bot.any(canPlay);
+    widget.networkCore!.publishLocalBrowserState(<String, dynamic>{
+      'action': 'browser_domino_state',
+      'revision': _browserRevision,
+      'round': roundNumber,
+      'board': board.map((tile) => [tile.left, tile.right]).toList(),
+      'rack': bot
+          .map((tile) => {
+                'left': tile.left,
+                'right': tile.right,
+                'playable': canPlay(tile),
+              })
+          .toList(),
+      'hostCount': player.length,
+      'stockCount': stock.length,
+      'hostScore': playerScore,
+      'guestScore': botScore,
+      'guestTurn': !playerTurn && !roundFinished,
+      'canDraw': !playerTurn && !roundFinished && stock.isNotEmpty,
+      'canPass':
+          !playerTurn && !roundFinished && stock.isEmpty && !guestCanPlay,
+      'finished': roundFinished,
+      'outcome': !roundFinished
+          ? null
+          : _roundHostWinner == null
+              ? 'tie'
+              : _roundHostWinner!
+                  ? 'loss'
+                  : 'win',
+      'points': _roundPoints,
+      'blocked': _roundBlocked,
+    });
   }
 
   void _handleNetworkMessage(NetworkMessage msg) {
@@ -165,7 +219,42 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
       return;
     }
     final payload = msg.payload;
-    final action = payload['action']?.toString();
+    var action = payload['action']?.toString();
+    if (_browserMatch) {
+      if (!widget.networkCore!.isLocalBrowserPlayer(msg.senderId)) return;
+      if (action == 'browser_domino_ready') {
+        _publishBrowserState(advance: false);
+        return;
+      }
+      if (payload['revision'] != _browserRevision ||
+          !_roundReady ||
+          roundFinished ||
+          isLocalTurn) {
+        _publishBrowserState(advance: false);
+        return;
+      }
+      switch (action) {
+        case 'browser_domino_play':
+          action = 'play';
+          break;
+        case 'browser_domino_draw':
+          if (stock.isEmpty) {
+            _publishBrowserState(advance: false);
+            return;
+          }
+          action = 'draw';
+          break;
+        case 'browser_domino_pass':
+          if (stock.isNotEmpty || remoteHand.any(canPlay)) {
+            _publishBrowserState(advance: false);
+            return;
+          }
+          action = 'pass';
+          break;
+        default:
+          return;
+      }
+    }
     if (action == 'stateRequest') {
       if (!isHost) return;
       // The request means the guest is actually listening. Send the shared
@@ -199,14 +288,24 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
     }
     if (!_roundReady || roundFinished || isLocalTurn) return;
     if (action == 'play') {
-      final tile = DominoTile(
-        (payload['left'] as num).toInt(),
-        (payload['right'] as num).toInt(),
-      );
+      final left = payload['left'];
+      final right = payload['right'];
+      if (left is! int ||
+          right is! int ||
+          left < 0 ||
+          right < left ||
+          right > 6) {
+        _publishBrowserState(advance: false);
+        return;
+      }
+      final tile = DominoTile(left, right);
       final hand = isHost ? bot : player;
       final index =
           hand.indexWhere((t) => t.left == tile.left && t.right == tile.right);
-      if (index < 0 || !canPlay(hand[index])) return;
+      if (index < 0 || !canPlay(hand[index])) {
+        _publishBrowserState(advance: false);
+        return;
+      }
       placeTile(hand[index], hand);
       GameFeedback.move(GameAudioTheme.domino);
       if (hand.isEmpty) {
@@ -235,6 +334,7 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
     }
     message = isLocalTurn ? 'دورك: اختر قطعة مناسبة' : 'بانتظار اللاعب الآخر';
     setState(() {});
+    _publishBrowserState();
   }
 
   int? get leftEnd => board.isEmpty ? null : board.first.left;
@@ -283,6 +383,7 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
     playerTurn = !playerTurn;
     message = isNetworkGame ? 'بانتظار اللاعب الآخر' : 'الكمبيوتر يفكر...';
     setState(() {});
+    _publishBrowserState();
     if (!isNetworkGame) _scheduleBotMove(const Duration(milliseconds: 550));
   }
 
@@ -304,6 +405,7 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
         ? 'سحبت قطعة. لديك حركة متاحة'
         : 'سحبت قطعة، ولا توجد حركة مناسبة بعد';
     setState(() {});
+    _publishBrowserState();
   }
 
   void passTurn() {
@@ -329,6 +431,7 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
         ? 'مررت الدور. بانتظار اللاعب الآخر'
         : 'مررت الدور. الكمبيوتر يلعب...';
     setState(() {});
+    _publishBrowserState();
     if (!isNetworkGame) _scheduleBotMove(const Duration(milliseconds: 450));
   }
 
@@ -424,9 +527,12 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
     message = '$reason. $outcome';
     roundFinished = true;
     setState(() {});
+    _publishBrowserState();
   }
 
   void _recordWin(bool playerWon, int points) {
+    _roundHostWinner = playerWon;
+    _roundPoints = points;
     if (playerWon) {
       playerScore += points;
     } else {
@@ -443,6 +549,7 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
     final playerPips = pipsOf(player);
     final botPips = pipsOf(bot);
     roundFinished = true;
+    _roundBlocked = true;
     if (playerPips == botPips) {
       message = 'اللعبة مغلقة وتعادل بالنقاط';
       GameFeedback.tap(GameAudioTheme.domino);
@@ -455,6 +562,7 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
           : 'اللعبة مغلقة. $opponentName قطعه أقل وربح $points نقطة';
     }
     setState(() {});
+    _publishBrowserState();
   }
 
   void _resetMatch() {

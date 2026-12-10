@@ -58,6 +58,7 @@ class HomeScreen extends StatelessWidget {
       capabilities: const GameCapabilities(
         robot: true,
         lan: true,
+        browser: true,
         internet: true,
       ),
       instructions: GameInstructions(
@@ -115,6 +116,7 @@ class HomeScreen extends StatelessWidget {
         robot: true,
         sameDevice: true,
         lan: true,
+        browser: true,
         internet: true,
       ),
       instructions: GameInstructions(
@@ -133,6 +135,7 @@ class HomeScreen extends StatelessWidget {
         robot: true,
         sameDevice: true,
         lan: true,
+        browser: true,
         internet: true,
       ),
       instructions: GameInstructions(
@@ -150,6 +153,7 @@ class HomeScreen extends StatelessWidget {
         robot: true,
         sameDevice: false,
         lan: true,
+        browser: true,
         internet: true,
       ),
       instructions: GameInstructions(
@@ -184,6 +188,7 @@ class HomeScreen extends StatelessWidget {
         robot: true,
         sameDevice: true,
         lan: true,
+        browser: true,
         internet: true,
       ),
       instructions: GameInstructions(
@@ -203,6 +208,7 @@ class HomeScreen extends StatelessWidget {
       capabilities: const GameCapabilities(
         solo: true,
         lan: true,
+        browser: true,
         internet: true,
       ),
       instructions: GameInstructions(
@@ -222,6 +228,7 @@ class HomeScreen extends StatelessWidget {
       capabilities: const GameCapabilities(
         solo: true,
         lan: true,
+        browser: true,
         internet: true,
       ),
       instructions: GameInstructions(

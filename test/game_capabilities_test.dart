@@ -64,6 +64,28 @@ void main() {
       expect(capabilities.hasOfflineMode, isTrue);
     });
 
+    test('arcade LAN games show the Safari player entry point', () {
+      final games = HomeScreen().games;
+      for (final id in [
+        'air_hockey',
+        'fuel_plane',
+        'retro_road',
+        'football_penalties',
+        'chess',
+        'cards',
+        'domino',
+        'xo',
+        'checkers',
+        'name_animal_object',
+        'sheikh_beard',
+        'dots_boxes',
+      ]) {
+        final game = games.singleWhere((candidate) => candidate.id == id);
+        expect(game.capabilities.browser, isTrue, reason: id);
+        expect(game.capabilities.lan, isTrue, reason: id);
+      }
+    });
+
     test('instructions reject empty objective and gesture', () {
       expect(
         () => GameInstructions(objective: '', controls: 'اسحب'),

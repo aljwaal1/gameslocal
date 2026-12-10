@@ -15,6 +15,15 @@ class _Peer extends LocalNetworkCore {
   final LocalNetworkMode mode;
   final incoming = StreamController<NetworkMessage>.broadcast();
   final sent = <Map<String, dynamic>>[];
+  final browser = <Map<String, dynamic>>[];
+
+  @override
+  bool isLocalBrowserPlayer(String id) => id == 'peer';
+
+  @override
+  void publishLocalBrowserState(Map<String, dynamic> payload) {
+    browser.add(payload);
+  }
 
   @override
   LocalNetworkState get state => LocalNetworkState(
@@ -73,6 +82,80 @@ Future<void> _open(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('browser gets authoritative legal moves, checkmate and reset',
+      (tester) async {
+    final core = _Peer(NetworkConnectionKind.local);
+    addTearDown(core.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: ChessGameScreen(networkCore: core),
+    ));
+    expect(core.browser.single['moveCount'], 0);
+    expect((core.browser.last['board'] as String).length, 64);
+    expect(core.browser.last['turn'], 'white');
+
+    // Guest cannot move a host piece, even with otherwise legal coordinates.
+    core.receive({'action': 'chess_move', 'from': 53, 'to': 45});
+    await tester.pump();
+    expect(core.browser, hasLength(1));
+
+    await _move(tester, 53, 45);
+    expect(core.browser.last['turn'], 'black');
+    expect((core.browser.last['legal'] as List)[12], [20, 28]);
+    expect((core.browser.last['legal'] as List)[53], isEmpty);
+    expect(core.sent, hasLength(1));
+    core.receive({'action': 'chess_move', 'from': 12, 'to': 28});
+    await tester.pump();
+    await tester.pump();
+    expect(core.browser.last['moveCount'], 2);
+
+    await _move(tester, 54, 38);
+    expect((core.browser.last['legal'] as List)[3], contains(39));
+    core.receive({'action': 'chess_move', 'from': 3, 'to': 39});
+    await tester.pump();
+    await tester.pump();
+    expect(core.browser.last['checked'], true);
+    expect(core.browser.last['finished'], true);
+    expect(core.browser.last['last'], [3, 39]);
+    expect(core.browser.last['message'], startsWith('كش مات'));
+    expect(core.sent.every((m) => m['action'] == 'chess_move'), true);
+
+    core.receive({'action': 'browser_chess_state_request'});
+    await tester.pump();
+    expect(core.browser.last['moveCount'], 4);
+    await tester.tap(find.byTooltip('لعبة جديدة'));
+    await tester.pump();
+    expect(core.browser.last['moveCount'], 0);
+    expect(core.browser.last['finished'], false);
+    expect(core.browser.last['last'], isNull);
+    expect(core.sent.last, {'action': 'chess_reset'});
+  });
+
+  testWidgets('browser promotion uses the host queen without a new protocol',
+      (tester) async {
+    final core = _Peer(NetworkConnectionKind.local);
+    addTearDown(core.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: ChessGameScreen(networkCore: core),
+    ));
+    for (final (whiteFrom, whiteTo, blackFrom, blackTo) in [
+      (55, 47, 8, 24), // h3, a5
+      (47, 39, 24, 32), // h4, a4
+      (39, 31, 32, 40), // h5, a3
+      (31, 23, 40, 49), // h6, axb2
+      (51, 43, 49, 56), // d3, bxa1=Q
+    ]) {
+      await _move(tester, whiteFrom, whiteTo);
+      expect(
+          (core.browser.last['legal'] as List)[blackFrom], contains(blackTo));
+      core.receive({'action': 'chess_move', 'from': blackFrom, 'to': blackTo});
+      await tester.pump();
+      await tester.pump();
+    }
+    expect((core.browser.last['board'] as String)[56], 'q');
+    expect(_symbol(tester, 56), '♛');
+    expect(core.browser.last['moveCount'], 10);
+  });
+
   for (final kind in NetworkConnectionKind.values) {
     testWidgets('${kind.name} chess keeps turn, reset and payload unchanged',
         (tester) async {
