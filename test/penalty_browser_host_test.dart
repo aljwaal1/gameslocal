@@ -131,7 +131,10 @@ void main() {
     expect(result['rightShots'], 1);
     expect(result['outcome'], isIn(['goal', 'save', 'post', 'miss']));
     expect(result['rightGoals'], result['outcome'] == 'goal' ? 1 : 0);
-    await tester.pump(const Duration(milliseconds: 1000));
+    for (var i = 0; i < 125 && c.snapshots.last['phase'] != 'ready'; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(c.snapshots.last, containsPair('phase', 'ready'));
 
     await tester.tap(find.byTooltip('مباراة جديدة'));
     await tester.pump();
