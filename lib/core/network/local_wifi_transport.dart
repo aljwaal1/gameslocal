@@ -42,7 +42,7 @@ class LocalWifiTransport implements NetworkTransport {
       port,
       shared: true,
     );
-    final String address = await _localAddress();
+    final String address = await currentLocalIpv4();
     _emitStatus('تم تشغيل الغرفة على $address:$port');
 
     _serverSubscription = _server!.listen(
@@ -236,7 +236,8 @@ class LocalWifiTransport implements NetworkTransport {
     }
   }
 
-  Future<String> _localAddress() async {
+  /// Scans the current interfaces instead of reusing an address from room creation.
+  static Future<String> currentLocalIpv4() async {
     try {
       final List<NetworkInterface> interfaces = await NetworkInterface.list(
         includeLoopback: false,
@@ -270,7 +271,7 @@ class LocalWifiTransport implements NetworkTransport {
     return '0.0.0.0';
   }
 
-  int _scoreAddress(String interfaceName, String address) {
+  static int _scoreAddress(String interfaceName, String address) {
     final String name = interfaceName.toLowerCase();
     int score = 0;
 
@@ -302,7 +303,7 @@ class LocalWifiTransport implements NetworkTransport {
     return score;
   }
 
-  bool _isPrivate172(String address) {
+  static bool _isPrivate172(String address) {
     if (!address.startsWith('172.')) return false;
     final List<String> parts = address.split('.');
     if (parts.length < 2) return false;

@@ -240,7 +240,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       }
     }
     final invite = url.toString();
-    if (!mounted) return;
+    final invitationRoom = _browserRoom;
+    if (!mounted || invitationRoom == null) return;
     final start = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StreamBuilder<LocalNetworkState>(
@@ -256,8 +257,9 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('على نفس الـWi-Fi، امسح الرمز وافتحه في Safari. '
-                    'لا يحتاج اللاعب إلى تثبيت تطبيق.'),
+                const Text(
+                    'وصّل الجهازين على نفس شبكة الواي فاي أو نقطة الاتصال. '
+                    'امسح الرمز بكاميرا الآيفون وافتح الرابط في سفاري، ثم اكتب اسمك وانضم.'),
                 const SizedBox(height: 12),
                 Semantics(
                   label: 'رمز دعوة غرفة اللعب',
@@ -268,9 +270,16 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Text(connected
-                    ? 'انضم لاعب. الغرفة جاهزة.'
-                    : 'بانتظار انضمام اللاعب…'),
+                if (connected)
+                  const Text('انضم لاعب. الغرفة جاهزة.')
+                else
+                  StreamBuilder<bool>(
+                    stream: invitationRoom.pageRequests,
+                    initialData: invitationRoom.pageRequested,
+                    builder: (context, page) => Text(page.data == true
+                        ? 'وصل طلب صفحة الدعوة. اضغط «انضم إلى الغرفة» على الآيفون.'
+                        : 'لم يصل طلب الصفحة بعد. إذا غيّرت الشبكة، ارجع وأعد فتح الدعوة.'),
+                  ),
                 TextButton.icon(
                   onPressed: () =>
                       Clipboard.setData(ClipboardData(text: invite)),
@@ -294,8 +303,14 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
         },
       ),
     );
-    if (mounted && start == true && networkCore.state.players.length >= 2)
+    if (!mounted || !identical(invitationRoom, _browserRoom)) return;
+    if (start == true && networkCore.state.players.length >= 2) {
       _start();
+    } else if (networkCore.state.players.every((player) => player.isHost)) {
+      // Dismissed before a player joined: discard the old listener and URL.
+      await _closeBrowserRoom();
+      if (mounted) setState(() {});
+    }
   }
 
   Future<void> _changeMode(bool host) async {

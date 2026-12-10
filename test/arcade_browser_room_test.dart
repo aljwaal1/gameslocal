@@ -7,7 +7,47 @@ import 'package:gameslocal/core/network/arcade_browser_room.dart';
 import 'package:gameslocal/core/network/local_network_core.dart';
 import 'package:gameslocal/core/network/network_message.dart';
 
+// Simulates a room already created on Wi-Fi A when the phone moves to Wi-Fi B.
+class _StaleNetworkHost extends LocalNetworkCore {
+  _StaleNetworkHost() : super(gameId: 'air_hockey', maxLocalPlayers: 2);
+
+  static const previousAddress = '192.0.2.209';
+
+  @override
+  LocalNetworkState get state =>
+      super.state.copyWith(hostAddress: previousAddress);
+}
+
 void main() {
+  test('Air Hockey creates a reachable invite after the host changes Wi-Fi',
+      () async {
+    final host = _StaleNetworkHost();
+    addTearDown(host.dispose);
+    await host.createRoom(playerName: 'المضيف');
+    expect(host.state.hostAddress, _StaleNetworkHost.previousAddress);
+    final room = ArcadeBrowserRoom(
+        host: host, game: arcadeBrowserGameFor('air_hockey')!);
+    addTearDown(room.close);
+
+    final url = await room.start();
+    expect(url.host, isNot(_StaleNetworkHost.previousAddress));
+    final client = HttpClient();
+    addTearDown(() => client.close(force: true));
+    expect(room.pageRequested, isFalse);
+    final notInvite = await (await client.getUrl(url.resolve('/'))).close();
+    expect(notInvite.statusCode, HttpStatus.notFound);
+    await notInvite.drain<void>();
+    expect(room.pageRequested, isFalse);
+    final reached = room.pageRequests.first.timeout(const Duration(seconds: 4));
+    final response = await (await client.getUrl(url)).close();
+    expect(response.statusCode, HttpStatus.ok);
+    expect(await utf8.decoder.bind(response).join(), contains('mountArcade'));
+    expect(await reached, isTrue);
+    expect(room.pageRequested, isTrue);
+    expect(host.state.players, hasLength(1),
+        reason: 'loading the page is not joining the game');
+  });
+
   test('Safari room joins the real host roster and exchanges real messages',
       () async {
     final host = LocalNetworkCore(gameId: 'retro_road', maxLocalPlayers: 2);
