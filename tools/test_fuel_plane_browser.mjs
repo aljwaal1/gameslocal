@@ -13,7 +13,7 @@ const field = (stage, overrides={}) => ({action:'plane_state', running:true, lev
   ], bullets:[{x:.25,y:.6,remote:false},{x:.65,y:.6,remote:true}], ...overrides});
 
 function mount(){
-  const paints=[], gradients=[], sent=[], transforms=[];
+  let now=1000; const paints=[], gradients=[], sent=[], transforms=[];
   const ctx = new Proxy({}, {get(state,key){
     if (key in state) return state[key];
     if (/^create.*Gradient$/.test(key)) return () => ({addColorStop:(_,color)=>gradients.push(color)});
@@ -27,10 +27,10 @@ function mount(){
   canvas.getContext=()=>ctx;
   const window={addEventListener(){}};
   const document={createElement:element, hidden:false, addEventListener(){}};
-  vm.runInNewContext(js,{window,document,performance:{now:()=>1000},setTimeout,clearTimeout,setInterval,clearInterval});
+  vm.runInNewContext(js,{window,document,performance:{now:()=>now},setTimeout,clearTimeout,setInterval,clearInterval});
   const game=window.mountArcade({canvas,hud,controls,status,send:p=>sent.push(p),tone(){}});
   game.connection(true,true);
-  return {game,canvas,hud,controls,paints,gradients,sent,transforms};
+  return {game,canvas,hud,controls,paints,gradients,sent,transforms,setNow(t){now=t;}};
 }
 
 test('uses authoritative stage for all five native scenery palettes and repeats at stage 6',()=>{
@@ -88,4 +88,26 @@ test('shared vectors supply the same airframe art for all renderers',()=>{
   const t=mount();t.transforms.length=0;
   t.game.state(field(2,{objects:[{type:3,x:.5,y:.4,size:.066,heading:1}]}));
   assert.ok(t.transforms.some(v=>v[0]==='rotate' && v[1]===Math.PI/2));
+});
+
+
+test('immediately paints guest steering and retains it during a stale host echo',()=>{
+  const t=mount();
+  const host=field(1,{objects:[],bullets:[]});
+  t.game.state(host);
+  const x = () => t.transforms.filter(a=>a[0]==='translate'&&a[2]===t.canvas.height*.82).at(-1)?.[1];
+  assert.equal(x(),260);
+  const range=t.controls.children[1];
+  range.value='.83';
+  range.listeners.input();
+  assert.equal(x(),332,'immediate local draw before any host reply');
+  assert.equal(t.sent.at(-1)?.x,.83);
+  t.setNow(1080);
+  t.game.state(host);
+  assert.equal(x(),332,'a stale host echo must not pull the guest back during its acknowledgement window');
+  t.setNow(1400);
+  t.game.state(host);
+  assert.equal(x(),260,'host state wins again after the bounded prediction window');
+  t.game.state({...host,remoteX:.8});
+  assert.equal(x(),320);
 });

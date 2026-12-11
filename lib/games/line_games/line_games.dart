@@ -9,6 +9,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/app_settings.dart';
 import '../../core/audio_feedback.dart';
 import '../../core/pregame_qr_lobby.dart';
+import '../../core/network/browser_guest_audio.dart';
 import '../../core/network/legacy_lan_invite.dart';
 import '../../core/network/local_lan_address.dart';
 import '../../core/network/local_network_core.dart';
@@ -186,7 +187,7 @@ canvas{display:block;width:min(100%,54vh,510px);width:min(100%,54dvh,510px);heig
 #game{width:min(100%,760px);grid-template-columns:minmax(140px,1fr) auto;align-items:center;gap:8px}
 canvas{width:min(58vw,87vh);width:min(58vw,87dvh)}
 }
-</style>
+</style>$browserGuestAudioStyle
 </head>
 <body class="$skin">
 <section id="join" class="card">
@@ -194,6 +195,7 @@ canvas{width:min(58vw,87vh);width:min(58vw,87dvh)}
 <input id="name" placeholder="اسم اللاعب" aria-label="اسم اللاعب">
 <button id="joinBtn">دخول</button>
 <p id="joinStatus" class="detail" role="status"></p>
+$browserGuestAudioControl
 </section>
 <section id="game" class="hidden">
 <div class="card">
@@ -204,29 +206,25 @@ canvas{width:min(58vw,87vh);width:min(58vw,87dvh)}
 </div>
 <canvas id="board" width="700" height="700" role="img" aria-label="$title"></canvas>
 </section>
+<script>$browserGuestAudioScript</script>
 <script>
 const kind='$gameName';
 let ws,id,state={};
 const canvas=document.getElementById('board');
 const ctx=canvas.getContext('2d');
-let audioCtx=null,lastScoreTotal=0;
-function beep(freq=660,duration=.07,gain=.055){
-  try{
-    audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
-    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
-    o.frequency.value=freq;g.gain.value=gain;o.connect(g);g.connect(audioCtx.destination);o.start();
-    g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+duration);o.stop(audioCtx.currentTime+duration);
-  }catch(e){}
-}
+let lastScoreTotal=0;
+function beep(f=660,d=.07,g=.055){window.gamesLocalAudio.tone(f,d,g);}
 
 document.getElementById('joinBtn').addEventListener('click',()=>{
   const name=document.getElementById('name').value.trim();
   if(!name)return;
+  window.gamesLocalAudio.joinGesture();
   ws=new WebSocket(`ws://\${location.host}\${location.pathname}ws`);
   ws.onopen=()=>ws.send(JSON.stringify({type:'join',name}));
   ws.onclose=()=>{
     state.interrupted=true;draw();
     document.getElementById('joinStatus').textContent='انقطع الاتصال بالغرفة.';
+    window.gamesLocalAudio.place(document.getElementById('join'));
     document.getElementById('join').classList.remove('hidden');
     document.getElementById('game').classList.add('hidden');
   };
@@ -234,6 +232,7 @@ document.getElementById('joinBtn').addEventListener('click',()=>{
     const message=JSON.parse(event.data);
     if(message.type==='joined'){
       id=message.id;
+      window.gamesLocalAudio.place(document.querySelector('#game .card'));
       document.getElementById('join').classList.add('hidden');
       document.getElementById('game').classList.remove('hidden');
     }else if(message.type==='error'){

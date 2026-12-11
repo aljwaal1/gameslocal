@@ -36,7 +36,7 @@ async function main() {
   const browser = await playwright[browserName].launch(
     process.env.BROWSER_PATH ? {executablePath:process.env.BROWSER_PATH} : {});
   try {
-    const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,hasTouch:true});
+    const page=await browser.newPage({...playwright.devices['iPhone 13'],viewport:{width:390,height:844}});
     const errors=[];
     page.on('pageerror',error=>errors.push(error));
     const hockey = {action:'hockey_state',puckX:.50,puckY:.30,bottomX:.40,bottomY:.84,
@@ -68,6 +68,28 @@ async function main() {
     assert.equal(move.action,'hockey_control');
     assert.ok(Math.abs(move.x-.72)<.01 && Math.abs(move.y-.79)<.01);
 
+    // Safari can deliver the final coordinate only with pointerup. A rejected
+    // capture must not discard an otherwise valid touch on the same canvas.
+    await page.evaluate(()=>{
+      const rink=document.getElementById('canvas'), r=rink.getBoundingClientRect();
+      rink.setPointerCapture=()=>{throw new DOMException('No capture','NotFoundError');};
+      const event=(type,x,y)=>rink.dispatchEvent(new PointerEvent(type,{
+        pointerId:41,pointerType:'touch',isPrimary:true,button:0,
+        clientX:r.left+r.width*x,clientY:r.top+r.height*y,bubbles:true,cancelable:true
+      }));
+      event('pointerdown',.36,.71);
+      event('pointerup',.76,.86);
+    });
+    await frame(page,240);
+    const release=await page.evaluate(()=>window.sent.at(-1));
+    assert.equal(release.action,'hockey_control');
+    assert.ok(Math.abs(release.x-.76)<.01 && Math.abs(release.y-.86)<.01,
+      'fast touch sends its precise final location despite rejected capture');
+    await frame(page,280);
+    const pendingVisual=await sample(page,.76,.86);
+    assert.ok(pendingVisual[0]>200 && pendingVisual[0]>pendingVisual[1]+15,
+      'released touch stays where aimed until host echo, rather than snapping backward');
+
     await open(page,'retro_road');
     const road={action:'road_state',playerX:.65,remoteX:.35,score:100,
       distance:156,day:2,passed:19,weather:0,running:true,cars:[]};
@@ -90,6 +112,23 @@ async function main() {
     const steering=await page.evaluate(()=>window.sent.at(-1));
     assert.equal(steering.action,'road_control');
     assert.ok(Math.abs(steering.x-(.35-.034*1.22))<.002,'steering uses host weather');
+    await page.waitForTimeout(70);
+    const beforeCancel = await page.evaluate(()=>{
+      const track=document.getElementById('canvas'), r=track.getBoundingClientRect();
+      const event=(type,x)=>track.dispatchEvent(new PointerEvent(type,{
+        pointerId:41,pointerType:'touch',isPrimary:true,button:0,
+        clientX:r.left+r.width*x,clientY:r.top+r.height*.78,bubbles:true,cancelable:true
+      }));
+      const start=window.sent.length;
+      event('pointerdown',.35);
+      event('pointermove',.8);
+      event('pointercancel',.8);
+      return start;
+    });
+    await page.waitForTimeout(90);
+    const afterCancel=await page.evaluate(i=>window.sent.slice(i),beforeCancel);
+    assert.equal(afterCancel.length,1,'an iOS-cancelled road gesture never emits its queued steering step');
+    assert.ok(Math.abs(afterCancel[0].x-.35)<.01);
     await state(page,{...road,running:false,gameOver:true,resultText:'فاز اللاعب الآخر'});
     assert.ok(await page.getByText('فزت بالسباق',{exact:true}).isVisible());
     await page.getByRole('button',{name:'إعادة السباق'}).click();

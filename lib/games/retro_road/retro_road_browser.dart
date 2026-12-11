@@ -83,14 +83,20 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
   scene.after(pedals);
 
   function resetInput() {
-    if (pointer !== null) {
-      try { canvas.releasePointerCapture(pointer); } catch (_) {}
-    }
+    const id = pointer;
     pointer = null;
+    if (id !== null) {
+      try { if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id); } catch (_) {}
+    }
     pending = predicted = null;
     if (flushTimer !== null) clearTimeout(flushTimer);
     flushTimer = null;
     lastSent = -Infinity;
+  }
+  function cancelGesture() {
+    const previousSend = lastSent;
+    resetInput();
+    lastSent = previousSend; // Dropping a gesture must not bypass the send limit.
   }
   function resetReplay() {
     replayRequested = false;
@@ -98,7 +104,7 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
     replayTimer = null;
   }
   function steerable() {
-    return connected && started && current.running && !current.guestCrashed;
+    return connected && started && !document.hidden && current.running && !current.guestCrashed;
   }
   function flush() {
     flushTimer = null;
@@ -128,7 +134,7 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
     if (flushTimer === null) flush();
   }
   canvas.addEventListener('pointerdown', (e) => {
-    if (!steerable() || pointer !== null) return;
+    if (!steerable() || pointer !== null || e.button !== 0) return;
     e.preventDefault();
     pointer = e.pointerId;
     try { canvas.setPointerCapture(pointer); } catch (_) {}
@@ -146,17 +152,14 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
   });
   for (const event of ['pointercancel', 'lostpointercapture']) {
     canvas.addEventListener(event, (e) => {
-      if (e.pointerId === pointer) pointer = null;
+      if (e.pointerId === pointer) cancelGesture();
     });
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      // Preserve the rate limiter while discarding the old gesture.
-      const previousSend = lastSent;
-      resetInput();
-      lastSent = previousSend;
-    }
+    if (document.hidden) cancelGesture();
   });
+  window.addEventListener('blur', cancelGesture);
+  window.addEventListener('pagehide', cancelGesture);
 
   let actionKey = null;
   function updateHud() {

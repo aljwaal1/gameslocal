@@ -74,6 +74,14 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
   let pointer = null, pending = null, sendTimer = null;
   let lastMove = -Infinity, lastValue = null, startTimer = null, alarm = null;
   const interval = 1000 / 30;
+  const previewGrace = 180; // bridge short LAN echo only; never alters game state
+  let predicted = null, paintQueued = false;
+  function paintInput() {
+    if (paintQueued) return;
+    if (typeof window.requestAnimationFrame !== 'function') { draw(); return; }
+    paintQueued = true;
+    window.requestAnimationFrame(() => { paintQueued = false; draw(); });
+  }
   const clip = (n, min, max) => Math.min(max, Math.max(min, n));
   const valid = n => typeof n === 'number' && Number.isFinite(n);
   const number = (n, fallback) => valid(n) ? n : fallback;
@@ -99,10 +107,9 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
   }
 
   function release() {
-    if (pointer !== null && canvas.hasPointerCapture(pointer)) {
-      canvas.releasePointerCapture(pointer);
-    }
+    const id = pointer;
     pointer = null;
+    try { if (id !== null && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id); } catch (_) {}
   }
 
   function clearInput(resetClock) {
@@ -110,6 +117,7 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
     if (sendTimer !== null) clearTimeout(sendTimer);
     sendTimer = null;
     pending = null;
+    if (predicted !== null) { predicted = null; paintInput(); }
     if (resetClock) { lastMove = -Infinity; lastValue = null; }
   }
 
@@ -135,6 +143,7 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
     if (x === lastValue) return;
     lastMove = now;
     lastValue = x;
+    if (predicted?.x === x) predicted.until = now + previewGrace;
     send({action: 'plane_control', x});
   }
 
@@ -142,7 +151,9 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
     if (!canSteer() || !valid(x)) return;
     pending = clip(x, .08, .92);
     steering.value = String(pending);
+    predicted = { x: pending, until: performance.now() + previewGrace };
     if (sendTimer === null) flush();
+    paintInput();
   }
 
   function aimFromTouch(event) {
@@ -152,7 +163,7 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
   canvas.addEventListener('pointerdown', event => {
     if (!canSteer() || pointer !== null || event.button !== 0) return;
     pointer = event.pointerId;
-    canvas.setPointerCapture(pointer);
+    try { canvas.setPointerCapture(pointer); } catch (_) {}
     aimFromTouch(event);
   });
   canvas.addEventListener('pointermove', event => {
@@ -167,8 +178,9 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
     if (event.pointerId === pointer) clearInput(false);
   });
   canvas.addEventListener('lostpointercapture', event => {
-    if (event.pointerId === pointer) pointer = null;
+    if (event.pointerId === pointer) clearInput(false);
   });
+  window.addEventListener('blur', () => clearInput(false));
   steering.addEventListener('input', () => aim(Number(steering.value)));
   startButton.addEventListener('click', () => {
     if (!online || !ready || document.hidden || requested ||
@@ -435,15 +447,17 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
       ellipse(x,y-r,r*.55,r*.55,'#ffffff');
     }
     const span=aircraftSpan(.82), y=height*.82;
+    const guestX = (predicted && canSteer() && performance.now()<predicted.until)
+      ? predicted.x : s.guestX;
     if (s.hostAlive) {
       const x=s.hostX*width;
-      if (s.guestAlive && Math.abs(s.hostX-s.guestX)*width<span*.55) {
+      if (s.guestAlive && Math.abs(s.hostX-guestX)*width<span*.55) {
         ctx.strokeStyle=aircraftColors.host[0];ctx.lineWidth=1.6;
         for (const a of [.2,Math.PI+.2]) {ctx.beginPath();ctx.ellipse(x,y,span*.58,span*.65,0,a,a+.85);ctx.stroke();}
       }
       aircraft(x,y,span,'host');
     }
-    if (s.guestAlive) aircraft(s.guestX*width,y,span,'guest');
+    if (s.guestAlive) aircraft(guestX*width,y,span,'guest');
     if (s.running && s.guestAlive && s.guestFuel<=8) {
       ctx.strokeStyle='#fb7185';ctx.lineWidth=5;ctx.strokeRect(2.5,2.5,width-5,height-5);
     }
@@ -470,7 +484,9 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
       bullets: list(data.bullets),
     };
     if (!canSteer()) clearInput(false);
-    if (pointer === null && pending === null &&
+    if (predicted && (performance.now()>=predicted.until ||
+        Math.abs(snapshot.guestX-predicted.x)<.005)) predicted = null;
+    if (pointer === null && pending === null && predicted === null &&
         (newRound || document.activeElement !== steering)) {
       steering.value = String(snapshot.guestX);
     }

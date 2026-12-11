@@ -4,11 +4,12 @@ const String airHockeyBrowserScript = r'''
 window.mountArcade = function ({canvas, hud, controls, send, tone}) {
   const W = 640, H = 920;
   const HOST = '#42f3d4', GUEST = '#ff81ba', INK = '#0b1a2c';
+  const releaseGrace = 200; // presentation only; Android owns collisions and scoring
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const startPose = () => ({guest:[.5,.84],host:[.5,.16],puck:[.5,.5]});
   let target = startPose(), displayed = startPose();
   let connected = false, started = false, ready = false, playing = false;
-  let own = 0, opponent = 0, pointer = null, pending = null, preview = null;
+  let own = 0, opponent = 0, pointer = null, pending = null, preview = null, previewUntil = 0;
   let frameQueued = false, lastSent = -Infinity, lastFrame = 0;
   let goalUntil = 0, goalOwn = false, velocity = [0,0], puckAt = 0;
 
@@ -73,10 +74,11 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
     const id = pointer;
     pointer = null;
     pending = preview = null;
-    if (id !== null && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    previewUntil = 0;
+    try { if (id !== null && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id); } catch (_) {}
   }
 
-  const canMove = () => connected && started && ready && playing;
+  const canMove = () => connected && started && ready && playing && !document.hidden;
   function position(e) {
     const box = canvas.getBoundingClientRect();
     if (!box.width || !box.height) return null;
@@ -94,7 +96,7 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
     if (!pos || pos[1] < .5) return;
     e.preventDefault();
     pointer = e.pointerId;
-    canvas.setPointerCapture(pointer);
+    try { canvas.setPointerCapture(pointer); } catch (_) {}
     moveTo(pos);
   });
   canvas.addEventListener('pointermove', e => {
@@ -106,15 +108,19 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
   });
   canvas.addEventListener('pointerup', e => {
     if (pointer !== e.pointerId) return;
+    const pos = position(e);
+    if (canMove() && pos) moveTo(pos); // Pointerup can be the only final sample.
     pointer = null;
-    preview = null;
-    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    previewUntil = performance.now() + releaseGrace;
+    try { if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId); } catch (_) {}
     schedule();
   });
   for (const event of ['pointercancel', 'lostpointercapture']) {
     canvas.addEventListener(event, e => { if (pointer === e.pointerId) clearPointer(); });
   }
   window.addEventListener('blur', clearPointer);
+  window.addEventListener('pagehide', clearPointer);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearPointer(); });
 
   const ctx = canvas.getContext('2d');
   // Paint the static field once. Only the discs and score flash change per frame.
@@ -236,9 +242,11 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
       const [x,y] = pending;
       pending = null;
       lastSent = stamp;
+      if (pointer === null && preview) previewUntil = stamp + releaseGrace;
       // The native host mirrors this guest y once on receipt.
       send({action:'hockey_control', x, y});
     }
+    if (pointer === null && preview && stamp >= previewUntil) preview = null;
     const dt = lastFrame ? clamp(stamp-lastFrame, 1, 70) : 16;
     lastFrame = stamp;
     let settling = false;
@@ -279,7 +287,7 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
       goalUntil = 0;
       updateLabels();
     }
-    if (settling || pending || goalUntil) schedule();
+    if (settling || pending || goalUntil || (pointer === null && preview)) schedule();
   }
 
   function schedule() {
@@ -311,6 +319,8 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
       guest:[clamp(topX,.10,.90),clamp(1-topY,.51,.92)],
       host:[clamp(bottomX,.10,.90),clamp(1-bottomY,.08,.49)]
     };
+    if (pointer === null && pending === null && preview &&
+        Math.hypot(target.guest[0]-preview[0],target.guest[1]-preview[1]) < .02) preview = null;
     if (!ready || reset) {
       displayed = {puck:target.puck.slice(),guest:target.guest.slice(),host:target.host.slice()};
       goalUntil = 0;

@@ -1,3 +1,5 @@
+import '../../core/network/browser_guest_audio.dart';
+
 const String checkersIphoneHtml = r'''<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>الضامة</title><style>
@@ -38,12 +40,20 @@ input{border:1px solid #647981;background:#f4f7fc;color:#0f172a}
 .table{width:min(89vh,58vw);width:min(89dvh,58vw)}
 .king:after{font-size:clamp(9px,5dvh,29px)}
 }
-</style></head><body>
-<section id="join" class="card"><h1>الضامة</h1><input id="name" placeholder="اسم اللاعب" aria-label="اسم اللاعب"><button id="joinBtn">دخول كلاعب الأسود</button></section>
+</style>''' +
+    browserGuestAudioStyle +
+    r'''</head><body>
+<section id="join" class="card"><h1>الضامة</h1><input id="name" placeholder="اسم اللاعب" aria-label="اسم اللاعب"><button id="joinBtn">دخول كلاعب الأسود</button>''' +
+    browserGuestAudioControl +
+    r'''
+</section>
 <section id="game" class="hidden"><div class="card"><div id="status" class="status" role="status">بانتظار بدء اللعبة...</div><div class="counts"><div id="red" class="pill"></div><div id="black" class="pill"></div></div><span id="identity" class="identity">أنت الأسود • اللعب عبر الشبكة</span></div><div class="table"><div id="board" class="board" aria-label="لوحة الضامة"></div></div></section>
+<script>''' +
+    browserGuestAudioScript +
+    r'''</script>
 <script>
-let ws,id,state={},prevFinished=false,prevCount=32,ac=null;const board=document.getElementById('board');function audio(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();return ac}catch(e){return null}}function tone(f=600,d=.06,g=.05){const a=audio();if(!a)return;const o=a.createOscillator(),v=a.createGain();o.frequency.value=f;v.gain.setValueAtTime(g,a.currentTime);v.gain.exponentialRampToValueAtTime(.001,a.currentTime+d);o.connect(v).connect(a.destination);o.start();o.stop(a.currentTime+d)}function sfx(k){if(k==='win'){tone(720,.08,.06);setTimeout(()=>tone(980,.14,.07),70)}else if(k==='capture'){tone(340,.08,.07);setTimeout(()=>tone(520,.08,.05),55)}else tone(620,.05,.04)}document.addEventListener('pointerdown',audio,{once:true});
-document.getElementById('joinBtn').onclick=()=>{audio();tone(500,.05,.035);const name=document.getElementById('name').value.trim();if(!name)return;ws=new WebSocket(`ws://${location.host}${location.pathname}ws`);ws.onopen=()=>ws.send(JSON.stringify({type:'join',name}));ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='joined'){id=m.id;document.getElementById('join').classList.add('hidden');document.getElementById('game').classList.remove('hidden')}else if(m.type==='state'){state=m;draw()}}};
+let ws,id,state={},prevFinished=false,prevCount=32;const board=document.getElementById('board');function tone(f=600,d=.06,g=.05,t='sine'){window.gamesLocalAudio.tone(f,d,g,t);}function sfx(k){if(k==='win'){tone(720,.08,.06);setTimeout(()=>tone(980,.14,.07),70)}else if(k==='capture'){tone(340,.08,.07);setTimeout(()=>tone(520,.08,.05),55)}else tone(620,.05,.04)}
+document.getElementById('joinBtn').onclick=()=>{const name=document.getElementById('name').value.trim();if(!name)return;window.gamesLocalAudio.joinGesture();ws=new WebSocket(`ws://${location.host}${location.pathname}ws`);ws.onopen=()=>ws.send(JSON.stringify({type:'join',name}));ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='joined'){id=m.id;window.gamesLocalAudio.place(document.querySelector('#game .card'));document.getElementById('join').classList.add('hidden');document.getElementById('game').classList.remove('hidden')}else if(m.type==='state'){state=m;draw()}}};
 function draw(){const color=state.tableColor;
   const rgb=typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color) ? [1,3,5].map(i=>parseInt(color.slice(i,i+2),16)).join(' ') : '7 59 58';
   board.parentElement.style.setProperty('--table-rgb',rgb);

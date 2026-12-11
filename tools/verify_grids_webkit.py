@@ -23,6 +23,7 @@ cases={
 'dots':"""const points=[{x:100,y:100},{x:250,y:100},{x:100,y:250},{x:250,y:250}];send({points,players:playerData,turnId:'guest',edges:[{a:0,b:1},{a:0,b:2,ownerId:'host'}],boxes:[{points:[0,1,2,3],ownerId:'host'}]});assert(document.querySelector('.dots .pill.active'),'active score');assert([...ctx.getImageData(174,180,1,1).data].join()!=='255,255,255,255','native fill');click(175,100);assert(sock.sent.at(-1).index===0,'unchanged edge index');send({interrupted:true,message:'انقطاع',points,players:playerData,turnId:'guest',edges:[{a:0,b:1}]});assert(document.querySelector('#status').textContent==='انقطاع','interruption shown');const before=sock.sent.length;click(175,100);assert(sock.sent.length===before,'interruption disables move');"""
 }
 import re
+import subprocess
 from playwright.sync_api import sync_playwright
 with sync_playwright() as pw, tempfile.TemporaryDirectory() as p:
  browser=pw.webkit.launch()
@@ -30,6 +31,7 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as p:
  for key,file in files.items():
   f=(base/'lib/games'/file).read_text()
   html='<!doctype html>'+f.split('<!doctype html>',1)[1].split('</html>',1)[0]+'</html>'
+  html=subprocess.run(['node','tools/browser_guest_audio_fixtures.cjs'],input=html,text=True,capture_output=True,check=True).stdout
   if key!='checkers': html=html.replace(chr(92)+'${','${')
   if key in ('dots','beard'):
    kind='sheikhBeard' if key=='beard' else 'dotsBoxes'

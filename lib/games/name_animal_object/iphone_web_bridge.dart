@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../core/network/browser_guest_audio.dart';
 import '../../core/network/legacy_lan_invite.dart';
 import '../../core/network/local_lan_address.dart';
 
@@ -159,16 +160,23 @@ progress{display:block;width:100%;height:4px;margin:5px 0 9px;border:0;border-ra
 .results-title{background:#eadcfa;color:#4b3a70;text-align:center;padding:15px}#resultsList{display:grid;gap:6px}.player{background:#f7f0f9;border:1px solid #39333d;border-radius:14px;padding:12px;overflow-wrap:anywhere}.player h3{font-weight:850;font-size:18px}.stats,.answers{display:flex;column-gap:12px;row-gap:5px;flex-wrap:wrap;margin-top:8px}.answers{padding-top:8px;border-top:1px solid #cdc4d1}.answers span{max-width:100%}
 #proposal:not(.hidden){position:fixed;inset:auto max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));z-index:2;max-width:540px;margin-inline:auto;border:1px solid var(--accent);box-shadow:0 10px 28px #25173442}.vote{display:flex;gap:8px;margin-top:8px}.vote button{flex:1}.ok{background:#1d6d58}.danger{background:#a32c2c}
 @media(max-height:680px){header{min-height:48px}.pill{padding:7px 4px}.pill strong{font-size:28px}.field{margin-bottom:2px}}
-</style></head><body><main>
-<header><h1>اسم • حيوان • جماد</h1></header>
+</style>''' +
+          browserGuestAudioStyle +
+          r'''</head><body><main>
+<header style="justify-content:space-between;gap:6px"><h1>اسم • حيوان • جماد</h1>''' +
+          browserGuestAudioControl +
+          r'''</header>
 <section id="join" class="card hero"><h2>دخول اللعبة</h2><p>اكتب اسمك ثم ادخل الغرفة</p><input id="name" aria-label="اسم اللاعب" placeholder="اسم اللاعب"><button id="joinButton" onclick="join()">دخول اللعبة</button><p id="joinStatus" role="status"></p></section>
 <section id="wait" class="card hero hidden"><h2>تم الاتصال</h2><p class="muted">بانتظار بدء اللعبة...</p></section>
 <section id="play" class="hidden"><div class="row"><div class="pill">الجولة <strong id="round">0</strong></div><div class="pill">الحرف <strong id="letter">؟</strong></div><div class="pill">الوقت <strong id="time">60</strong></div></div><progress id="timeBar" aria-label="الوقت المتبقي" max="60" value="60"></progress><div id="fields"></div><button id="submit" onclick="submitAnswers()">إنهاء الجولة للجميع</button></section>
 <section id="results" class="hidden"><div class="card results-title"><h2 id="resultTitle">النتائج</h2></div><div id="resultsList"></div><p class="muted">بانتظار الحرف التالي...</p></section>
 </main>
 <div id="proposal" class="card hidden"><h3>طلب تعديل نقاط</h3><p id="proposalText"></p><div class="vote"><button class="ok" onclick="vote(true)">موافقة</button><button class="danger" onclick="vote(false)">رفض</button></div></div>
+<script>''' +
+          browserGuestAudioScript +
+          r'''</script>
 <script>
-const cats=['اسم','حيوان','جماد','نبات','بلاد'];let ws,playerId,currentRound=0,timer,currentProposal='',playing=false,ac=null;function audio(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();return ac}catch(e){return null}}const beep=(f=650,d=.12,gain=.07)=>{const a=audio();if(!a)return;const o=a.createOscillator(),g=a.createGain();o.frequency.value=f;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(gain,a.currentTime);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+d);o.start();o.stop(a.currentTime+d)};document.addEventListener('pointerdown',audio,{once:true});
+const cats=['اسم','حيوان','جماد','نبات','بلاد'];let ws,playerId,currentRound=0,timer,currentProposal='',playing=false;const beep=(f=650,d=.12,g=.07)=>window.gamesLocalAudio.tone(f,d,g);
 function show(id){['join','wait','play','results'].forEach(x=>document.getElementById(x).classList.toggle('hidden',x!==id))}
 const byId=id=>document.getElementById(id);
 function join(){
@@ -176,7 +184,7 @@ function join(){
   if(!name||button.disabled)return;
   button.disabled=true;
   byId('joinStatus').textContent='جارٍ الاتصال...';
-  audio();beep(520,.05,.035);
+  window.gamesLocalAudio.joinGesture();
   ws=new WebSocket(`ws://${location.host}${location.pathname}ws`);
   ws.onopen=()=>ws.send(JSON.stringify({type:'join',name}));
   ws.onmessage=e=>handle(JSON.parse(e.data));

@@ -55,18 +55,23 @@ void main() {
   });
 
   test('browser game clients lock the viewport and expose browser audio', () {
+    final audio =
+        File('lib/core/network/browser_guest_audio.dart').readAsStringSync();
+    expect(audio, contains('window.AudioContext || window.webkitAudioContext'));
     const browserFiles = <String>[
       'lib/games/xo/xo_iphone_bridge.dart',
       'lib/games/checkers/checkers_iphone_web.dart',
       'lib/games/name_animal_object/iphone_web_bridge.dart',
       'lib/games/line_games/line_games.dart',
+      'lib/core/network/arcade_browser_page.dart',
     ];
 
     for (final path in browserFiles) {
       final source = File(path).readAsStringSync();
       expect(
-        source.contains('AudioContext') ||
-            source.contains('webkitAudioContext'),
+        source.contains('browserGuestAudioControl') &&
+            source.contains('browserGuestAudioScript') &&
+            source.contains('gamesLocalAudio.joinGesture()'),
         isTrue,
         reason: '$path must provide sound to QR/browser players',
       );

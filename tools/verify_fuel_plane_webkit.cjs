@@ -2,7 +2,8 @@
 const fs=require('fs'); const assert=require('assert/strict'); const {chromium,webkit,devices}=require('playwright');
 const dir=process.cwd();
 const jsFrom=(p)=>fs.readFileSync(dir+'/'+p,'utf8');
-const template=jsFrom('lib/core/network/arcade_browser_page.dart').split("=> '''")[1].split("''';")[0];
+const {hydrateAudio}=require('./browser_guest_audio_fixtures.cjs');
+const template=hydrateAudio(jsFrom('lib/core/network/arcade_browser_page.dart').split("=> '''")[1].split("''';")[0]);
 const engine=process.argv[2]==='chromium'?chromium:webkit;
 const art=jsFrom('lib/games/fuel_plane/plane_aircraft_art.dart').split("r'''")[1].split("'''")[0];
 const script='const planeVector = '+art+';\n'+jsFrom('lib/games/fuel_plane/fuel_plane_browser.dart').match(/r'''([\s\S]*?)''';/)[1];

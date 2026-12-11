@@ -3,7 +3,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
 const {webkit}=require('playwright');
 const read=f=>fs.readFileSync('lib/'+f,'utf8').split("r'''")[1].split("'''")[0];
 const penalty=read('games/football/penalty_browser.dart');
-const html=read('games/name_animal_object/iphone_web_bridge.dart');
+const {hydrateAudio}=require('./browser_guest_audio_fixtures.cjs');
+const words=fs.readFileSync('lib/games/name_animal_object/iphone_web_bridge.dart','utf8');
+const html=hydrateAudio(words.match(/<!doctype html>[\s\S]*?<\/html>/)[0]);
 (async()=>{
  const browser=await webkit.launch();
  for(const width of [320,390]){
