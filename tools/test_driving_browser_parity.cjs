@@ -1,0 +1,99 @@
+// Run from the repository root: node tools/test_driving_browser_parity.cjs.
+// Requires Playwright and a local WebKit build (or BROWSER=chromium).
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const playwright = require('playwright');
+const browserName = process.env.BROWSER || 'webkit';
+const rgb = (hex) => [1,3,5].map(i => parseInt(hex.slice(i,i+2),16));
+const matches = (actual, hex, n=16) => rgb(hex).every((value,i) => Math.abs(actual[i]-value)<=n);
+const state = (page, data) => page.evaluate(data=>window.game.state(data),data);
+const frame = (page, now) => page.evaluate(now=>window.renderFrame(now),now);
+const sample = (page,x,y) => page.locator('canvas').evaluate((canvas,[x,y])=>
+  Array.from(canvas.getContext('2d').getImageData(Math.floor(x*canvas.width),Math.floor(y*canvas.height),1,1).data),
+  [x,y]);
+
+async function open(page,game) {
+  await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>*{box-sizing:border-box}body{margin:12px;font-family:system-ui}</style>
+  <section id="play" dir="rtl"><div id="hud"></div><p id="status"></p>
+  <canvas id="canvas"></canvas><div id="controls"></div></section>`);
+  const source=fs.readFileSync(`lib/games/${game}/${game}_browser.dart`,'utf8');
+  await page.addScriptTag({content:source.match(/r'''([\s\S]*?)''';/)[1]});
+  await page.evaluate(()=>{
+    let next=null;
+    window.requestAnimationFrame=fn=>{next=fn;};
+    window.renderFrame=(now)=>{const cb=next;next=null;cb?.(now);};
+    window.sent=[];
+    window.game=window.mountArcade({
+      canvas:document.getElementById('canvas'),hud:document.getElementById('hud'),
+      controls:document.getElementById('controls'),tone(){},send(msg){window.sent.push(msg);}
+    });
+    window.game.connection(true,true);
+  });
+}
+
+async function main() {
+  const browser = await playwright[browserName].launch(
+    process.env.BROWSER_PATH ? {executablePath:process.env.BROWSER_PATH} : {});
+  try {
+    const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,hasTouch:true});
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error));
+    const hockey = {action:'hockey_state',puckX:.50,puckY:.30,bottomX:.40,bottomY:.84,
+      topX:.66,topY:.16,bottomScore:1,topScore:2,playing:true};
+    await open(page,'air_hockey');
+    await state(page,hockey); // unchanged Android wire format
+    await frame(page,100);
+    assert.equal(await page.locator('#hud strong').allTextContents().then(x=>x.join(',')),'2,1');
+    assert.ok(matches(await sample(page,.28,.50),'#7fadc4',24),'native blue center line');
+    assert.ok(matches(await sample(page,.31,.035),'#d7eaf6'),'native goal post');
+    const net=await sample(page,.5,.022), plain=await sample(page,.52,.022);
+    assert.ok(net[0]>plain[0]+12,'native end net contains vertical threads');
+    const puck=await sample(page,.5,.70);
+    assert.ok(puck[0]>210 && puck[2]>200,'guest view mirrors host puck across center line');
+    for (const x of [.55,.60,.65]) {
+      await state(page,{...hockey,puckX:x});
+      await frame(page,100+x*100);
+    }
+    const trail=await sample(page,.51,.70);
+    assert.ok(trail[1]>(await sample(page,.51,.74))[1]+10,'puck leaves native directional trail');
+    const rink = await page.locator('canvas').boundingBox();
+    await page.mouse.move(rink.x+rink.width*.72,rink.y+rink.height*.79);
+    await page.mouse.down(); await frame(page,190); await page.mouse.up();
+    const move=await page.evaluate(()=>window.sent.at(-1));
+    assert.equal(move.action,'hockey_control');
+    assert.ok(Math.abs(move.x-.72)<.01 && Math.abs(move.y-.79)<.01);
+
+    await open(page,'retro_road');
+    const road={action:'road_state',playerX:.65,remoteX:.35,score:100,
+      distance:156,day:2,passed:19,weather:0,running:true,cars:[]};
+    await state(page,{...road,score:190});
+    await state(page,{...road,action:'road_start'});
+    await frame(page,500);
+    assert.equal((await page.locator('#hud b').allTextContents()).join(','),'100,2,190');
+    assert.equal(await page.locator('progress').evaluate(e=>e.value),19);
+    assert.ok(matches(await sample(page,.05,.01),'#53b9db',12),'native sunny sky');
+    const nativeCar=await sample(page,.35,.771);
+    assert.ok(nativeCar[2]>nativeCar[0]+44,'blue solid car roof on guest lane');
+    const remote=await sample(page,.65,.771);
+    assert.ok(remote[0]>remote[2]+30,'amber solid car roof on host lane');
+    for (const [weather,sky] of [[1,'#674d91'],[2,'#111f36'],[3,'#a9bec6'],[4,'#adc8d9'],[5,'#566c82']]) {
+      await state(page,{...road,weather});
+      await frame(page,500+weather*120);
+      assert.ok(matches(await sample(page,.05,.01),sky,18),`native weather palette ${weather}`);
+    }
+    await page.getByRole('button',{name:'← يسار'}).click();
+    const steering=await page.evaluate(()=>window.sent.at(-1));
+    assert.equal(steering.action,'road_control');
+    assert.ok(Math.abs(steering.x-(.35-.034*1.22))<.002,'steering uses host weather');
+    await state(page,{...road,running:false,gameOver:true,resultText:'فاز اللاعب الآخر'});
+    assert.ok(await page.getByText('فزت بالسباق',{exact:true}).isVisible());
+    await page.getByRole('button',{name:'إعادة السباق'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.sent.at(-1)),{action:'road_start_request'});
+    assert.equal(await page.getByRole('button',{name:'بانتظار المضيف…'}).isDisabled(),true);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    assert.deepEqual(errors,[]);
+    console.log(`Driving guest parity passed in ${browserName}: rink/net/trail/touch; all six road palettes, both meshes, HUD/steering/replay.`);
+  } finally { await browser.close(); }
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

@@ -97,9 +97,11 @@ class CheckersMoveRules {
 }
 
 class CheckersGameScreen extends StatefulWidget {
-  const CheckersGameScreen({super.key, this.networkCore});
+  const CheckersGameScreen(
+      {super.key, this.networkCore, this.iphoneBridgeFactory});
 
   final LocalNetworkCore? networkCore;
+  final IphoneGameBridge Function()? iphoneBridgeFactory;
 
   @override
   State<CheckersGameScreen> createState() => _CheckersGameScreenState();
@@ -115,7 +117,11 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
   StreamSubscription<List<IphoneWebPlayer>>? _iphonePlayersSub;
   StreamSubscription<IphoneWebEvent>? _iphoneEventsSub;
   String _iphoneUrl = '';
-  int _iphonePlayers = 0;
+  String? _blackBrowserSeat;
+  bool _blackBrowserConnected = false;
+  int get _iphonePlayers => _blackBrowserConnected ? 1 : 0;
+  bool get _browserMatchPaused =>
+      _blackBrowserSeat != null && !_blackBrowserConnected && !gameFinished;
   bool _showNetworkQrLobby = true;
   int? selectedRow;
   int? selectedCol;
@@ -140,9 +146,10 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
       widget.networkCore?.state.mode != LocalNetworkMode.client;
   bool get isMyNetworkTurn => !networkMode || redTurn == localPlayerIsRed;
   bool get hasAndroidGuest =>
-      widget.networkCore?.state.players
-          .any((LocalPlayer player) => !player.isHost) ??
-      false;
+      _blackBrowserSeat == null &&
+      (widget.networkCore?.state.players
+              .any((LocalPlayer player) => !player.isHost) ??
+          false);
   Set<String> get forcedCaptureSources => allLegalMoves(forRed: redTurn)
       .where((move) => move.isCapture)
       .map((move) => '${move.fromRow},${move.fromCol}')
@@ -244,7 +251,7 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
   void tapCell(int r, int c) => _tapCell(r, c);
 
   void _tapCell(int r, int c, {bool fromIphone = false}) {
-    if (gameFinished || botThinking) return;
+    if (gameFinished || botThinking || _browserMatchPaused) return;
     if (playVsBot && !redTurn) return;
     if (networkMode && !(fromIphone ? !redTurn : isMyNetworkTurn)) {
       GameFeedback.error(GameAudioTheme.checkers);
@@ -324,15 +331,17 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
       GameFeedback.move(GameAudioTheme.checkers);
     }
     applyMove(move);
-    if (networkMode && !fromIphone) {
+    if (networkMode && !fromIphone && _blackBrowserSeat == null) {
       widget.networkCore!.sendMove(move.toJson(), senderId: _localPlayerId());
     }
     if (updateMatchStatus()) {
       setState(() {});
+      _broadcastIphoneState();
       return;
     }
     if (continueCaptureIfAvailable(move)) {
       setState(() {});
+      _broadcastIphoneState();
       return;
     }
     finishTurn();
@@ -642,6 +651,7 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
   void _handleNetworkMessage(NetworkMessage networkMessage) {
     if (!mounted ||
         !networkMode ||
+        _blackBrowserSeat != null ||
         gameFinished ||
         isMyNetworkTurn ||
         networkMessage.type != NetworkMessageType.move ||
@@ -678,15 +688,31 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
   }
 
   Future<void> _startIphoneBridge() async {
-    final bridge = IphoneGameBridge(html: checkersIphoneHtml, port: 40450);
+    final bridge = widget.iphoneBridgeFactory?.call() ??
+        IphoneGameBridge(html: checkersIphoneHtml, port: 40450);
     _iphoneBridge = bridge;
     _iphonePlayersSub = bridge.players.stream.listen((players) {
       if (!mounted) return;
-      setState(() => _iphonePlayers = players.length);
+      setState(() {
+        if (_blackBrowserSeat == null &&
+            !hasAndroidGuest &&
+            players.isNotEmpty) {
+          _blackBrowserSeat = players.first.id;
+        }
+        _blackBrowserConnected =
+            players.any((player) => player.id == _blackBrowserSeat);
+        if (_browserMatchPaused) {
+          message = 'انقطع اتصال الأسود. أعد فتح الغرفة للعب مجددًا.';
+        }
+      });
       _broadcastIphoneState();
     });
     _iphoneEventsSub = bridge.events.stream.listen((event) {
-      if (event.type != 'tap' || redTurn || gameFinished || hasAndroidGuest) {
+      if (event.type != 'tap' ||
+          event.playerId != _blackBrowserSeat ||
+          !_blackBrowserConnected ||
+          redTurn ||
+          gameFinished) {
         return;
       }
       final row = (event.data['row'] as num?)?.toInt() ?? -1;
@@ -707,18 +733,37 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
   void _broadcastIphoneState() {
     final bridge = _iphoneBridge;
     if (bridge == null) return;
-    bridge.broadcast(<String, dynamic>{
-      'type': 'state',
-      'message': message,
-      'redTurn': redTurn,
-      'canPlay': !redTurn && !gameFinished && !hasAndroidGuest,
-      'finished': gameFinished,
-      'redCount': redPieceCount,
-      'blackCount': blackPieceCount,
-      'selected': selectedRow == null ? '' : '$selectedRow,$selectedCol',
-      'targets': possibleTargets.toList(),
-      'board':
-          board.map((row) => row.map((piece) => piece.name).toList()).toList(),
+    final blackMoves = !redTurn && !gameFinished
+        ? allLegalMoves(forRed: false)
+        : const <CheckersMove>[];
+    final sources = blackMoves
+        .where((move) =>
+            !mustContinueCapture ||
+            (move.fromRow == selectedRow && move.fromCol == selectedCol))
+        .map((move) => '${move.fromRow},${move.fromCol}')
+        .toSet();
+    final targets = possibleTargets.toList();
+    bridge.broadcastToPlayers((playerId) {
+      final seated = playerId == _blackBrowserSeat;
+      final canPlay =
+          seated && _blackBrowserConnected && !redTurn && !gameFinished;
+      return <String, dynamic>{
+        'type': 'state',
+        'message': message,
+        'redTurn': redTurn,
+        'seat': seated,
+        'canPlay': canPlay,
+        'finished': gameFinished,
+        'redCount': redPieceCount,
+        'blackCount': blackPieceCount,
+        'selected':
+            canPlay && selectedRow != null ? '$selectedRow,$selectedCol' : '',
+        'sources': canPlay ? sources.toList() : const <String>[],
+        'targets': canPlay ? targets : const <String>[],
+        'board': board
+            .map((row) => row.map((piece) => piece.name).toList())
+            .toList(),
+      };
     });
   }
 
@@ -775,10 +820,16 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
       animation: settings,
       builder: (context, _) {
         final interactive = !gameFinished &&
+            !_browserMatchPaused &&
             !botThinking &&
             isMyNetworkTurn &&
             (!playVsBot || redTurn);
         final targets = interactive ? possibleTargets : const <String>{};
+        final sources = interactive
+            ? allLegalMoves(forRed: redTurn)
+                .map((move) => '${move.fromRow},${move.fromCol}')
+                .toSet()
+            : const <String>{};
         final captureSources =
             interactive ? forcedCaptureSources : const <String>{};
         final captureTargets = interactive && selectedRow != null
@@ -995,7 +1046,10 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
                                 possibleMove: targets.contains('$r,$c'),
                                 forcedCapture: captureSources.contains('$r,$c'),
                                 captureTarget: captureTargets.contains('$r,$c'),
-                                interactive: interactive && (r + c).isOdd,
+                                interactive: interactive &&
+                                    ((r + c).isOdd ||
+                                        sources.contains('$r,$c') ||
+                                        targets.contains('$r,$c')),
                                 onTap: () => tapCell(r, c),
                               );
                             },
@@ -1097,7 +1151,7 @@ class _BoardCell extends StatelessWidget {
     return Semantics(
       label: label,
       selected: selected,
-      button: dark,
+      button: dark || interactive,
       enabled: interactive,
       onTap: interactive ? onTap : null,
       excludeSemantics: true,

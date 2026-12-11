@@ -15,6 +15,10 @@ button:disabled{opacity:.55;cursor:wait}button:focus-visible,input:focus-visible
 input:not([type=range]){width:100%;min-height:46px;padding:8px 10px;background:#080f20;color:#fff;border-radius:10px;border:1px solid #627d9f;font-size:16px}
 #join form{display:grid;gap:8px} #play{display:grid;gap:6px} #controls{display:grid;gap:5px}
 #arena{display:block;touch-action:none;max-width:100%;margin:auto} #sound{font-size:.8rem;background:#264163;color:#effaff;white-space:nowrap;padding:5px 9px}
+main[data-plane-live] > #connection,main[data-plane-live] > p:last-child,main[data-plane-live] .badge{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+main[data-plane-live] #play{grid-template-areas:'hud' 'arena' 'controls' 'status';gap:5px}
+main[data-plane-live] #hud{grid-area:hud}main[data-plane-live] #arena{grid-area:arena}main[data-plane-live] #controls{grid-area:controls}main[data-plane-live] #status{grid-area:status;margin:0;text-align:center}
+@media (orientation:landscape) and (max-height:540px){main[data-plane-live]{max-width:720px}main[data-plane-live] #play{grid-template-columns:minmax(140px,1fr) minmax(210px,1fr);grid-template-rows:auto auto 1fr;grid-template-areas:'arena hud' 'arena controls' 'arena status';align-items:start}}
 [hidden]{display:none!important}
 </style></head><body>
 <main><header><div><span class="badge">شبكة محلية</span><h1>${game.title}</h1></div>

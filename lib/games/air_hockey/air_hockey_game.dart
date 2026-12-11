@@ -284,11 +284,15 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
         m.type != NetworkMessageType.move) return;
     final action = m.payload['action']?.toString();
     if (action == 'hockey_control' && isHost) {
-      final x = (m.payload['x'] as num?)?.toDouble();
-      final y = (m.payload['y'] as num?)?.toDouble();
-      if (x == null || y == null || !x.isFinite || !y.isFinite) return;
+      // The host's phase is authoritative, even if input was sent before the
+      // guest received the final score.
+      if (!playing) return;
+      final x = m.payload['x'];
+      final y = m.payload['y'];
+      if (x is! num || y is! num || !x.isFinite || !y.isFinite) return;
       final old = top;
-      top = _paddlePosition(Offset(x.clamp(.10, .90), 1 - y), false);
+      top = _paddlePosition(
+          Offset(x.clamp(.10, .90).toDouble(), 1.0 - y.toDouble()), false);
       topVelocity = _normalized(_limit(_pixels(top - old) * 30, 1350));
       _sweepPaddle(old, top, topVelocity, false);
       setState(() {});

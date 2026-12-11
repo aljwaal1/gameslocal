@@ -58,6 +58,12 @@ class RoadTestCore extends LocalNetworkCore {
               {'x': .64, 'y': .46, 'lane': 3, 'factor': 1.0}
             ]
           }));
+  void receiveSteering(String sender, double x) => incoming.add(NetworkMessage(
+        type: NetworkMessageType.move,
+        gameId: gameId,
+        senderId: sender,
+        payload: {'action': 'road_control', 'x': x},
+      ));
   @override
   void dispose() {
     incoming.close();
@@ -304,6 +310,53 @@ void main() {
     expect(events, ['HapticFeedbackType.mediumImpact']);
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final sender in ['browser-guest', 'native-peer']) {
+    testWidgets('host accepts $sender steering only during a running race',
+        (tester) async {
+      final core = RoadTestCore(mode: LocalNetworkMode.host);
+      addTearDown(core.dispose);
+      await tester.pumpWidget(
+          MaterialApp(home: RetroRoadGameScreen(networkCore: core)));
+      final dynamic road = tester.state(find.byType(RetroRoadGameScreen));
+
+      expect(road.running, isFalse);
+      core.receiveSteering(sender, .78);
+      await tester.pump();
+      expect(road.remoteX, .5);
+      await tester.tap(find.text('ابدأ'));
+      await tester.pump();
+      expect(road.running, isTrue);
+      core.receiveSteering(sender, .71);
+      await tester.pump();
+      expect(road.remoteX, .71);
+
+      // Use the real collision and final broadcast, rather than forcing
+      // the running flag, then simulate a delayed network steering event.
+      core.mode = LocalNetworkMode.client;
+      core.receive(x: .28);
+      await tester.pump();
+      core.mode = LocalNetworkMode.host;
+      road.tick();
+      await tester.pump();
+      expect(road.gameOver, isTrue);
+      expect(road.running, isFalse);
+      final stoppedX = road.remoteX;
+      final finalScore = road.score;
+      core.receiveSteering(sender, .88);
+      await tester.pump();
+      expect(road.remoteX, stoppedX);
+      expect(road.score, finalScore);
+
+      await tester.tap(find.text('إعادة اللعب'));
+      await tester.pump();
+      expect(road.running, isTrue);
+      core.receiveSteering(sender, .62);
+      await tester.pump();
+      expect(road.remoteX, .62);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('host broadcasts original complete start state', (tester) async {
     final core = RoadTestCore(mode: LocalNetworkMode.host);

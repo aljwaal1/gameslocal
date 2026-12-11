@@ -3,24 +3,24 @@ const String airHockeyBrowserScript = r'''
 'use strict';
 window.mountArcade = function ({canvas, hud, controls, send, tone}) {
   const W = 640, H = 920;
-  const HOME = '#4ff4d7', AWAY = '#ff91bc';
+  const HOME = '#42f3d4', AWAY = '#ff81ba', INK = '#0b1a2c';
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const startPose = () => ({guest:[.5,.84],host:[.5,.16],puck:[.5,.5]});
   let target = startPose(), displayed = startPose();
   let connected = false, started = false, ready = false, playing = false;
   let own = 0, opponent = 0, pointer = null, pending = null, preview = null;
   let frameQueued = false, lastSent = -Infinity, lastFrame = 0;
-  let goalUntil = 0, goalOwn = false;
+  let goalUntil = 0, goalOwn = false, velocity = [0,0], puckAt = 0;
 
   canvas.width = W;
   canvas.height = H;
   Object.assign(canvas.style, {
-    display:'block', width:'100%', maxWidth:'min(390px, 45vh)', height:'auto',
+    display:'block', width:'100%', maxWidth:'min(460px, 48vh)', height:'auto',
     marginInline:'auto', touchAction:'none', userSelect:'none',
-    webkitUserSelect:'none', webkitTouchCallout:'none', borderRadius:'16px'
+    webkitUserSelect:'none', webkitTouchCallout:'none', borderRadius:'6.5% / 4.52%'
   });
   if (typeof CSS !== 'undefined' && CSS.supports('height', '1svh')) {
-    canvas.style.maxWidth = 'min(390px, 45svh)';
+    canvas.style.maxWidth = 'min(460px, 48svh)';
   }
   canvas.setAttribute('aria-label', 'ملعب الهوكي الهوائي. اسحب المضرب في النصف السفلي.');
 
@@ -28,14 +28,24 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
   const ownCard = document.createElement('span'), awayCard = document.createElement('span');
   Object.assign(scores.style, {
     display:'grid', gridTemplateColumns:'1fr 1fr', gap:'8px', width:'100%',
-    maxWidth:'390px', marginInline:'auto'
+    maxWidth:'460px', marginInline:'auto'
   });
   for (const [card, color] of [[ownCard, HOME], [awayCard, AWAY]]) {
     Object.assign(card.style, {
-      border:'1px solid ' + color, borderRadius:'10px', color,
-      background:'#0d2031', textAlign:'center', padding:'5px 8px',
+      border:'1px solid ' + color + '96', borderRadius:'12px', color,
+      background:color + '16', display:'flex', alignItems:'center',
+      gap:'5px', padding:'5px 7px', fontSize:'13px',
       fontWeight:'700', fontVariantNumeric:'tabular-nums'
     });
+    const dot = document.createElement('span');
+    dot.setAttribute('aria-hidden','true');
+    Object.assign(dot.style, {width:'9px',height:'9px',borderRadius:'100%',background:color});
+    const label = document.createElement('span');
+    label.textContent = card === ownCard ? 'أنت' : 'الخصم';
+    label.style.flex = '1';
+    const score = document.createElement('strong');
+    Object.assign(score.style,{fontSize:'22px',fontWeight:'900'});
+    card.append(dot,label,score);
   }
   scores.append(ownCard, awayCard);
   hud.textContent = '';
@@ -48,9 +58,9 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
   controls.append(hint);
 
   function updateLabels() {
-    const ownText = 'أنت ' + own, awayText = 'الخصم ' + opponent;
-    if (ownCard.textContent !== ownText) ownCard.textContent = ownText;
-    if (awayCard.textContent !== awayText) awayCard.textContent = awayText;
+    for (const [card,value] of [[ownCard,own],[awayCard,opponent]]) {
+      if (card.lastChild.textContent !== String(value)) card.lastChild.textContent = value;
+    }
     const text = !connected || !started || !ready ? 'بانتظار بدء اللعب…' :
       !playing ? (own > opponent ? 'فزت!' : 'فاز الخصم!') +
         ' يمكن للمضيف بدء مباراة جديدة.' :
@@ -111,16 +121,15 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
   const surface = document.createElement('canvas');
   surface.width = W; surface.height = H;
   const ice = surface.getContext('2d');
-  const rink = ice.createLinearGradient(0, 0, 0, H);
-  rink.addColorStop(0, '#42233d');
-  rink.addColorStop(.48, '#142b45');
-  rink.addColorStop(.52, '#12364b');
-  rink.addColorStop(1, '#0c4747');
-  ice.fillStyle = rink;
-  ice.fillRect(0,0,W,H);
-  ice.fillStyle = '#dbf7ff21';
-  for (let x = 26; x < W - 12; x += 21) {
-    for (let y = 20; y < H - 8; y += 21) ice.fillRect(x,y,1.8,1.8);
+  function rgb(color) { return color.slice(1).match(/../g).map(v => parseInt(v,16)); }
+  function mix(a,b,t) {
+    const end = rgb(b);
+    return 'rgb(' + rgb(a).map((v,i) => Math.round(v + (end[i]-v)*t)).join(',') + ')';
+  }
+  function gradient(g, x, y, tx, ty, stops) {
+    const gr = g.createLinearGradient(x,y,tx,ty);
+    stops.forEach(([at,color]) => gr.addColorStop(at,color));
+    return gr;
   }
   function circle(g, x, y, r) {
     g.beginPath();
@@ -132,60 +141,93 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
     g.lineTo(endX,endY);
     g.stroke();
   }
-  const rails = ice.createLinearGradient(0, 0, 0, H);
-  rails.addColorStop(0, AWAY);
-  rails.addColorStop(.5, '#769cbb');
-  rails.addColorStop(1, HOME);
-  ice.strokeStyle = rails;
-  ice.lineWidth = 9;
-  // Keep a goal-width gap in each end rail: same goal geometry as native.
-  for (const x of [6,W-6]) line(ice,x,0,x,H);
-  for (const y of [6,H-6]) {
-    line(ice,6,y,.31*W,y);
-    line(ice,.69*W,y,W-6,y);
-  }
-  ice.lineWidth = 2;
-  ice.strokeStyle = '#accde4a0';
-  line(ice,8,H/2,W-8,H/2);
-  circle(ice,W/2,H/2,W*.15); ice.stroke();
-  circle(ice,W/2,H/2,6); ice.fillStyle = '#b6d5e1'; ice.fill();
-  for (const [atTop,color] of [[true,AWAY],[false,HOME]]) {
-    const y = (atTop ? .035 : .965) * H;
-    ice.fillStyle = color + '33';
-    ice.fillRect(.31*W,atTop ? 0 : y,.38*W,.035*H);
-    ice.strokeStyle = color + 'aa';
+  // Same rail, crease and net geometry as _HockeyPainter. Canvas units are
+  // scaled so the native 1px markings remain understated on compact phones.
+  const rink = gradient(ice,0,0,0,H,[
+    [0,'#3c2040'],[.18,'#17263c'],[.5,'#18334e'],[.82,'#162d48'],[1,'#094443']
+  ]);
+  ice.fillStyle = rink;
+  ice.fillRect(0,0,W,H);
+  const rim = 9, inset = rim/2, radius = W*.065-inset;
+  ice.strokeStyle = gradient(ice,0,0,0,H,[[0,AWAY],[.5,'#5b749b'],[1,HOME]]);
+  ice.lineWidth = rim;
+  ice.beginPath();
+  ice.moveTo(inset+radius,inset);
+  ice.arcTo(W-inset,inset,W-inset,H-inset,radius);
+  ice.arcTo(W-inset,H-inset,inset,H-inset,radius);
+  ice.arcTo(inset,H-inset,inset,inset,radius);
+  ice.arcTo(inset,inset,W-inset,inset,radius);
+  ice.closePath();
+  ice.stroke();
+
+  for (const [color,edge,inward] of [[AWAY,0,1],[HOME,H,-1]]) {
+    ice.lineWidth = 2;
+    ice.strokeStyle = color + '30';
+    line(ice,W*.042,edge+inward*H*.115,W*.958,edge+inward*H*.115);
     ice.beginPath();
-    ice.arc(W/2,y,W*.28,atTop ? 0 : Math.PI,atTop ? Math.PI : Math.PI*2);
+    const start = inward > 0 ? 0 : Math.PI;
+    ice.ellipse(W/2,edge+inward*H*.035,W*.285,Math.min(H*.25,W*.46)/2,
+      0,start,start+Math.PI);
     ice.stroke();
-    for (const fraction of [.31,.69]) {
-      circle(ice,fraction*W,y,6);
-      ice.fillStyle = color;
-      ice.fill();
+  }
+  ice.strokeStyle = '#7fadc4';
+  ice.lineWidth = W*.006;
+  line(ice,rim,H/2,W-rim,H/2);
+  circle(ice,W/2,H/2,W*.15); ice.stroke();
+  circle(ice,W/2,H/2,W*.011); ice.fillStyle = '#b6d5e1'; ice.fill();
+  for (const [color,edge,inward] of [[AWAY,0,1],[HOME,H,-1]]) {
+    const left = W*.31, right = W*.69;
+    const post = edge+inward*H*.035, far = post+(post-edge)*.45;
+    ice.fillStyle = color + '23';
+    ice.fillRect(left,Math.min(edge,far),right-left,Math.abs(edge-far));
+    ice.strokeStyle = color + '6c';
+    ice.lineWidth = 2;
+    for (let i=1;i<10;i++) {
+      const x = left + (right-left)*i/10;
+      line(ice,x,edge,x,far);
     }
+    for (let i=1;i<4;i++) {
+      const y = edge+(far-edge)*i/4;
+      line(ice,left,y,right,y);
+    }
+    ice.strokeStyle = color;
+    ice.lineWidth = W*.012;
+    ice.lineCap = 'round';
+    line(ice,left,edge,left,far);
+    line(ice,right,edge,right,far);
+    line(ice,left,far,right,far);
+    for (const x of [left,right]) {
+      circle(ice,x,post,ice.lineWidth*.95);
+      ice.fillStyle = '#d7eaf6'; ice.fill();
+    }
+    ice.lineCap = 'butt';
   }
 
   function disc(pose, r, tint, paddle) {
     const x = pose[0]*W, y = pose[1]*H;
-    ctx.save();
-    ctx.shadowColor = tint;
-    ctx.shadowBlur = paddle ? 22 : 14;
+    circle(ctx,x,y+r*.19,r); ctx.fillStyle = '#04081099'; ctx.fill();
     circle(ctx,x,y,r);
-    ctx.fillStyle = tint; ctx.fill();
-    ctx.shadowBlur = 0;
-    const shade = ctx.createRadialGradient(x-r*.24,y-r*.32,0,x,y,r);
-    shade.addColorStop(0,'#ffffffbf');
-    shade.addColorStop(.42,'#ffffff0d');
-    shade.addColorStop(1,'#071323ab');
-    ctx.fillStyle = shade; ctx.fill();
-    ctx.strokeStyle = tint; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = gradient(ctx,x-r,y-r,x+r,y+r,
+      [[0,'#f5f7fc'],[.5,tint],[1,mix(tint,INK,.52)]]);
+    ctx.fill();
+    circle(ctx,x,y,r*.79); ctx.fillStyle = mix(tint,INK,.65); ctx.fill();
+    circle(ctx,x,y-r*.12,r*(paddle ? .55 : .64));
+    ctx.fillStyle = gradient(ctx,0,y-r,0,y+r,[[0,tint],[1,mix(tint,INK,.27)]]);
+    ctx.fill();
     if (paddle) {
-      circle(ctx,x,y,r*.55);
-      ctx.fillStyle = '#0a152eac'; ctx.fill();
-      ctx.strokeStyle = '#ffffff69'; ctx.lineWidth = 2; ctx.stroke();
-      circle(ctx,x,y,r*.34);
-      ctx.fillStyle = tint + '95'; ctx.fill();
+      circle(ctx,x,y-r*.14,r*.25); ctx.fillStyle = '#ffffffaf'; ctx.fill();
     }
-    ctx.restore();
+  }
+
+  function trail() {
+    const vx = velocity[0]*W, vy = velocity[1]*H;
+    const speed = Math.hypot(vx,vy), length = Math.min(speed*.085,W*.32);
+    if (length <= 5) return;
+    for (let i=5;i>=1;i--) {
+      const t = i/6, d = length*t/speed;
+      circle(ctx,displayed.puck[0]*W-vx*d,displayed.puck[1]*H-vy*d,W*.035*(1-t*.57));
+      ctx.fillStyle = 'rgba(66,243,212,' + 70*(1-t)/255 + ')'; ctx.fill();
+    }
   }
 
   function draw(stamp) {
@@ -210,16 +252,29 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
       }
     }
     ctx.drawImage(surface,0,0);
+    trail();
     disc(displayed.host,W*.065,AWAY,true);
     disc(displayed.guest,W*.065,HOME,true);
-    disc(displayed.puck,W*.035,'#f5fff4',false);
+    disc(displayed.puck,W*.035,'#f7f9ed',false);
     if (goalUntil > stamp) {
       const time = clamp((goalUntil-stamp)/530,0,1);
+      ctx.save();
+      ctx.globalAlpha = Math.min(1,time*4);
+      ctx.fillStyle = '#0b1a2cf0';
       ctx.strokeStyle = goalOwn ? HOME : AWAY;
-      ctx.lineWidth = 10;
-      ctx.globalAlpha = time * .7;
-      ctx.strokeRect(9,9,W-18,H-18);
-      ctx.globalAlpha = 1;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(W/2-119,H/2-39);
+      ctx.arcTo(W/2+142,H/2-39,W/2+142,H/2+39,24);
+      ctx.arcTo(W/2+142,H/2+39,W/2-142,H/2+39,24);
+      ctx.arcTo(W/2-142,H/2+39,W/2-142,H/2-39,24);
+      ctx.arcTo(W/2-142,H/2-39,W/2+142,H/2-39,24);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '900 42px system-ui, sans-serif';
+      ctx.fillText(goalOwn ? 'هدف لك!' : 'هدف للخصم!',W/2,H/2);
+      ctx.restore();
     } else if (goalUntil) {
       goalUntil = 0;
       updateLabels();
@@ -244,8 +299,15 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
     const goal = ready && !reset && (topScore > own || bottomScore > opponent);
     if (goal) goalOwn = topScore > own;
     own = topScore; opponent = bottomScore; playing = next;
+    const position = [clamp(puckX,0,1),clamp(1-puckY,0,1)];
+    const now = performance.now(), elapsed = clamp(now-puckAt,16,120)/1000;
+    // Rendering only: estimate from accepted snapshots, never modify input or
+    // predict the puck. Omit trails on the first snapshot/reset/goal.
+    velocity = ready && next && !goal && !reset
+      ? position.map((n,i)=>clamp((n-target.puck[i])/elapsed,-20,20)) : [0,0];
+    puckAt = now;
     target = {
-      puck:[clamp(puckX,0,1),clamp(1-puckY,0,1)],
+      puck:position,
       guest:[clamp(topX,.10,.90),clamp(1-topY,.51,.92)],
       host:[clamp(bottomX,.10,.90),clamp(1-bottomY,.08,.49)]
     };
@@ -272,6 +334,8 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
     ready = playing = false;
     lastSent = -Infinity;
     own = opponent = goalUntil = 0;
+    velocity = [0,0];
+    puckAt = 0;
     clearPointer();
     target = startPose();
     displayed = startPose();

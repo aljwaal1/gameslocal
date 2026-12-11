@@ -1,5 +1,8 @@
+import '../cards/card_suit_browser_art.dart';
+
 /// Hand 51 guest controls; all game decisions and scoring remain on the host.
-const String hand51BrowserScript = r'''
+const String hand51BrowserScript = cardSuitBrowserArt +
+    r'''
 window.mountArcade = function ({canvas, hud, controls, status, send, tone}) {
   canvas.hidden = true;
   status.setAttribute('role', 'status');
@@ -7,31 +10,39 @@ window.mountArcade = function ({canvas, hud, controls, status, send, tone}) {
 
   const style = document.createElement('style');
   style.textContent = `
-    .h51-board {display:grid;gap:8px;min-width:0}
-    .h51-panel {min-width:0;background:#142940;border:1px solid #47708e;border-radius:14px;padding:9px}
-    .h51-scores,.h51-buttons,.h51-top {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-    .h51-score {background:#0d2035;border-radius:9px;padding:7px 8px;font-size:.86rem;overflow-wrap:anywhere}
-    .h51-score strong {display:block;color:#92f5dc;font-size:1.2rem}
+    .h51-board {display:grid;gap:8px;min-width:0;color:#fff}
+    .h51-panel {min-width:0;background:#102a22;border:1px solid #346756;border-radius:14px;padding:9px}
+    .h51-scores,.h51-buttons {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .h51-score {background:#173c30;border-radius:9px;padding:7px 8px;font-size:.86rem;overflow-wrap:anywhere}
+    .h51-score strong {display:block;color:#ffd166;font-size:1.2rem}
     .h51-title {margin:0 0 6px;font-size:.98rem;line-height:1.3}
-    .h51-note {margin:3px 0 0;color:#cfe6f7;font-size:.84rem}
-    .h51-round {margin:0 0 6px;font-weight:800;color:#a9f4e1}
-    .h51-grid {display:grid;direction:ltr;grid-template-columns:repeat(auto-fit,minmax(min(44px,100%),1fr));gap:4px}
+    .h51-note {margin:3px 0 0;color:#e5f5ed;font-size:.84rem}
+    .h51-round {margin:0 0 6px;font-weight:800;color:#fff}
+    .h51-grid,.h51-chips {display:flex;flex-wrap:wrap;gap:5px;min-width:0}
     .h51-board button {touch-action:manipulation}
-    .h51-grid .h51-card {display:grid;align-content:center;justify-items:center;min-width:0;min-height:54px;padding:3px 0;
-      border:2px solid transparent;border-radius:8px;background:#f6faff;color:#111d32;line-height:1;font-size:1.05rem}
-    .h51-grid .h51-card.h51-red,.h51-chip.h51-red {color:#ae183d}
-    .h51-grid .h51-card.h51-joker,.h51-chip.h51-joker {color:#56388a}
-    .h51-grid .h51-card[aria-pressed=true] {border-color:#ecb33e;background:#ffedab;box-shadow:inset 0 -4px #b77917}
+    .h51-card,.h51-grid .h51-card {position:relative;display:grid;place-items:center;
+      direction:ltr;flex:none;width:50px;height:76px;min-width:0;min-height:0;padding:0;border:1px solid #ccc5b8;
+      border-radius:7px;background:#fffefa;color:#111827;--h51-badge:#edf2f9;line-height:1;box-shadow:0 3px 5px #0004}
+    .h51-card.h51-red,.h51-grid .h51-red {color:#b01025;--h51-badge:#ffeff0}
+    .h51-card.h51-joker,.h51-grid .h51-joker {color:#68157d;background:#fff0c2;--h51-badge:#fff6dd}
+    .h51-grid .h51-card[aria-pressed=true] {border:2.4px solid #ffd166;box-shadow:0 3px 10px #ffd16666}
     .h51-grid .h51-card:disabled {opacity:.85}
-    .h51-suit {font-size:1.12rem;margin-top:4px}
-    .h51-buttons button,.h51-top button,.h51-meld button {width:100%;padding:7px 5px;overflow-wrap:anywhere}
-    .h51-buttons .h51-discard {background:#ffcb7d;color:#432506}
-    .h51-buttons .h51-secondary,.h51-meld .h51-secondary {background:#334f70;color:#f3faff}
-    .h51-meld {display:grid;gap:4px;padding:5px 0;border-top:1px solid #43617c}
-    .h51-chips {display:flex;flex-wrap:wrap;direction:ltr;gap:4px;min-width:0}
-    .h51-chip {background:#f6faff;color:#111d32;border-radius:5px;font-weight:750;padding:3px 5px;font-size:.83rem}
-    .h51-progress {display:block;width:100%;height:12px;accent-color:#79ead0;margin:4px 0}
-    #status.h51-status {padding:7px 9px;border-radius:9px;background:#142940;color:#e1f6ff;margin:0}
+    .h51-corner {position:absolute;top:3px;left:3px;display:grid;justify-items:center;padding:1px 2px;
+      border-radius:5px;background:var(--h51-badge);font-size:14px;font-weight:900}
+    .h51-corner.flip {top:auto;left:auto;right:3px;bottom:3px;transform:rotate(180deg)}
+    .h51-corner-suit {width:14px;height:14px}
+    .h51-main-suit {width:18px;height:18px}
+    .h51-top {display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;background:#102a22;border-radius:10px}
+    .h51-top button {flex:auto}
+    .h51-buttons button,.h51-top button,.h51-meld button {padding:7px 5px;overflow-wrap:anywhere}
+    .h51-buttons .h51-discard,.h51-buttons .h51-secondary,.h51-meld .h51-secondary,.h51-top .h51-secondary
+      {background:#25493e;color:#f3faff}
+    .h51-meld {display:grid;gap:4px;padding:5px 0;border-top:1px solid #416f5d}
+    .h51-backs {display:flex;flex-wrap:wrap;gap:2px;margin-top:4px}
+    .h51-backs span {width:9px;height:15px;border:1px solid #90b5a0;border-radius:2px;
+      background:repeating-linear-gradient(45deg,#174331 0 2px,#347159 2px 3px)}
+    .h51-progress {display:block;width:100%;height:12px;accent-color:#ffd166;margin:4px 0}
+    #status.h51-status {padding:7px 9px;border-radius:9px;background:#102a22;color:#ffd166;margin:0;font-weight:800}
     #status.h51-alert {color:#fff0bf;border:1px solid #ce9e4d}
   `;
   document.head.appendChild(style);
@@ -59,17 +70,26 @@ window.mountArcade = function ({canvas, hud, controls, status, send, tone}) {
   const list = input => Array.isArray(input) ? input.filter(isCard) : [];
   const groups = input => Array.isArray(input) ? input.map(list) : [];
   const number = n => Number.isInteger(n) && n >= 0 ? n : 0;
-  const textCard = id => {
-    const [suit,rank] = cardDetails(id);
-    return rank+' '+suit;
+  function paintFace(card,id) {
+    const [suit,rank,label] = cardDetails(id);
+    card.setAttribute('aria-label',label);
+    const corner = flip => {
+      const el=node('span','h51-corner'+(flip?' flip':''));
+      el.setAttribute('aria-hidden','true');
+      el.append(node('span',null,String(rank)),arcadeCardSuit(suit,'h51-corner-suit'));
+      return el;
+    };
+    card.append(corner(false),arcadeCardSuit(suit,'h51-main-suit'),corner(true));
+    return card;
+  }
+  const face = id => {
+    const card=node('span','h51-card'+cardDetails(id)[3]);
+    card.setAttribute('role','img');
+    return paintFace(card,id);
   };
   const strip = ids => {
     const set = node('div','h51-chips');
-    ids.forEach(id => {
-      const chip = node('span','h51-chip'+cardDetails(id)[3],textCard(id));
-      chip.setAttribute('aria-label',cardDetails(id)[2]);
-      set.append(chip);
-    });
+    ids.forEach(id => set.append(face(id)));
     return set;
   };
   const button = (label, key, enabled, action, css) => {
@@ -148,7 +168,7 @@ window.mountArcade = function ({canvas, hud, controls, status, send, tone}) {
 
     const view = state, active = canPlay(), playing = active && view.drew;
     const score = node('section','h51-panel');
-    score.append(node('h2','h51-round','الجولة '+view.round+' من 3 · نقاط الجزاء'));
+    score.append(node('h2','h51-round','الجولة '+view.round+' من 3 · الأقل مجموعًا يفوز'));
     const scores = node('div','h51-scores');
     function scoreCell(name,points,description) {
       const cell = node('div','h51-score',name);
@@ -157,6 +177,10 @@ window.mountArcade = function ({canvas, hud, controls, status, send, tone}) {
     }
     scores.append(scoreCell('أنت',view.ownPenalty,view.opened ? 'فتحت اللعب' : 'لم تفتح'),
       scoreCell('الخصم',view.opponentPenalty,view.opponentCount+' ورقة · '+(view.opponentOpened ? 'فتح' : 'لم يفتح')));
+    const backs=node('div','h51-backs');
+    backs.setAttribute('aria-hidden','true');
+    arcadeOpponentBacks(backs,view.opponentCount,54);
+    scores.lastChild.append(backs);
     score.append(scores);
     hud.append(score);
 
@@ -171,10 +195,15 @@ window.mountArcade = function ({canvas, hud, controls, status, send, tone}) {
 
     if (recover) controls.append(button('تحديث حالة اللعب','sync',true,sync));
     const piles = node('div','h51-top');
-    piles.append(button('الرزمة · '+view.stockCount,'deck',active&&!view.drew&&view.stockCount>0,()=>sendAction('drawDeck')),
-      button(view.discard===null?'الرمي فارغ':'الرمي · '+textCard(view.discard),'draw-discard',
-        active&&!view.drew&&view.discard!==null,()=>sendAction('drawDiscard')));
-    if (view.discard!==null) piles.lastChild.setAttribute('aria-label','اسحب من الرمي: '+cardDetails(view.discard)[2]);
+    piles.append(button('اسحب من الرزمة ('+view.stockCount+')','deck',active&&!view.drew&&view.stockCount>0,()=>sendAction('drawDeck')),
+      button(view.discard===null?'الرمي فارغ':'خذ المكشوفة','draw-discard',
+        active&&!view.drew&&view.discard!==null,()=>sendAction('drawDiscard'),'h51-secondary'));
+    if (view.discard!==null) {
+      piles.lastChild.setAttribute('aria-label','اسحب من الرمي: '+cardDetails(view.discard)[2]);
+      const revealed=node('div','h51-public-discard');
+      revealed.append(face(view.discard));
+      piles.append(revealed);
+    }
     controls.append(piles);
 
     const hand = node('section','h51-panel');
@@ -183,16 +212,14 @@ window.mountArcade = function ({canvas, hud, controls, status, send, tone}) {
     grid.setAttribute('role','group');
     grid.setAttribute('aria-label','أوراق يدك');
     for (const id of view.hand) {
-      const [suit,rank,label,css] = cardDetails(id);
+      const css = cardDetails(id)[3];
       const card = button(undefined,'card-'+id,playing,()=>{
         if (!canPlay() || !state.drew) return;
         if (selected.has(id)) selected.delete(id); else selected.add(id);
         draw();
       },'h51-card'+css);
-      card.setAttribute('aria-label',label);
       card.setAttribute('aria-pressed',String(selected.has(id)));
-      card.append(node('span',null,String(rank)),node('span','h51-suit',suit));
-      grid.append(card);
+      grid.append(paintFace(card,id));
     }
     hand.append(grid);
     controls.append(hand);

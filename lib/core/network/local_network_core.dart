@@ -118,8 +118,13 @@ class LocalNetworkCore {
     _bindTransport();
   }
 
+  // These games carry private per-seat data. Their LAN clients send
+  // directly to the host; only the host publishes roster and game state.
+  bool get _hasPrivateLanState =>
+      gameId == 'hand51' || gameId == 'name_animal_object';
+
   LocalWifiTransport _newWifiTransport() => LocalWifiTransport(
-      gameId: gameId, bindSenderToSocket: gameId == 'hand51');
+      gameId: gameId, bindSenderToSocket: _hasPrivateLanState);
 
   void _bindTransport() {
     _transportStatusSubscription =
@@ -127,13 +132,19 @@ class LocalNetworkCore {
       _emit(_state.copyWith(message: statusMessage));
     });
     _transportMessageSubscription = _transport.messages.listen((message) {
-      if (maxLocalPlayers < 12 &&
-          _state.mode == LocalNetworkMode.host &&
-          _state.connectionKind == NetworkConnectionKind.local &&
-          (message.senderId == _localPlayerId ||
-              message.senderId == _browserPlayerId ||
-              message.type == NetworkMessageType.startGame)) {
-        return;
+      if (_state.mode == LocalNetworkMode.host &&
+          _state.connectionKind == NetworkConnectionKind.local) {
+        if ((maxLocalPlayers < 12 || _hasPrivateLanState) &&
+            (message.senderId == _localPlayerId ||
+                message.senderId == _browserPlayerId ||
+                message.type == NetworkMessageType.startGame)) return;
+        if (gameId == 'name_animal_object' &&
+            (message.payload['action'] == 'room_roster' ||
+                (message.type == NetworkMessageType.move &&
+                    !_state.players.any((player) =>
+                        !player.isHost && player.id == message.senderId)))) {
+          return;
+        }
       }
       _handleIncomingMessage(message);
     });

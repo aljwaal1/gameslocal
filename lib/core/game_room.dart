@@ -278,7 +278,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                     initialData: invitationRoom.pageRequested,
                     builder: (context, page) => Text(page.data == true
                         ? 'وصل طلب صفحة الدعوة. اضغط «انضم إلى الغرفة» على الآيفون.'
-                        : 'لم يصل طلب الصفحة بعد. إذا غيّرت الشبكة، ارجع وأعد فتح الدعوة.'),
+                        : 'لم يصل طلب الصفحة بعد. إذا غيّرت الشبكة، ارجع وأعد فتح الدعوة. '
+                            'إذا كان VPN الشخصي مفعّلًا، اسمح باتصالات الشبكة المحلية في إعداداته.'),
                   ),
                 TextButton.icon(
                   onPressed: () =>

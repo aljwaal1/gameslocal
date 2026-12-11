@@ -35,7 +35,11 @@ void main() {
     action(Hand51Op.drawDeck);
     action(Hand51Op.meld, [0, 1, 2]);
     expect(d.view(0)['openingPoints'], 16);
+    expect(d.view(0)['opening'], [
+      [0, 1, 2]
+    ]);
     expect(d.view(1)['openingPoints'], 0);
+    expect(d.view(1)['opening'], isEmpty);
     expect(d.view(1)['opponentCount'], 14);
     expect(d.view(1)['melds'], isEmpty);
     expect(d.play(0, Hand51Op.confirm, revision: d.revision), isNotNull);
@@ -47,7 +51,11 @@ void main() {
     action(Hand51Op.meld, [0, 1, 2]);
     action(Hand51Op.confirm);
     expect(d.view(0)['opened'], true);
-    expect((d.view(1)['melds'] as List).length, 2);
+    expect(d.view(1)['melds'], [
+      [8, 9, 10, 11, 12],
+      [0, 1, 2],
+    ]);
+    expect(d.view(1)['melds'], d.view(0)['melds']);
     expect(d.play(0, Hand51Op.extend, revision: d.revision, cards: [3]),
         isNotNull);
     expect(

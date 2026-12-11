@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../core/network/legacy_lan_invite.dart';
+import '../../core/network/local_lan_address.dart';
+
 class IphoneWebPlayer {
   const IphoneWebPlayer({required this.id, required this.name});
   final String id;
@@ -22,7 +25,6 @@ class IphoneWebEvent {
 }
 
 class IphoneWebBridge {
-  static const int port = 40445;
   HttpServer? _server;
   final Map<String, WebSocket> _sockets = <String, WebSocket>{};
   final Map<String, IphoneWebPlayer> _players = <String, IphoneWebPlayer>{};
@@ -35,40 +37,28 @@ class IphoneWebBridge {
 
   Future<String> start() async {
     await stop();
-    _server = await HttpServer.bind(
-      InternetAddress.anyIPv4,
-      port,
-      shared: true,
-    );
-    _server!.listen(_handleRequest);
-    return 'http://${await _localAddress()}:$port';
-  }
-
-  Future<void> _handleRequest(HttpRequest request) async {
-    if (request.uri.path == '/ws' &&
-        WebSocketTransformer.isUpgradeRequest(request)) {
-      _attachSocket(await WebSocketTransformer.upgrade(request));
-      return;
-    }
-    if (request.uri.path == '/manifest.json') {
-      request.response.headers.contentType = ContentType.json;
-      request.response.write(
-        jsonEncode(<String, Object>{
+    final address = await LocalLanAddress.require();
+    _server = await HttpServer.bind(address, 0);
+    final invite = LegacyLanInvite(address, _server!.port);
+    _server!.listen(
+      (request) => invite.handle(
+        request,
+        html: () => _html,
+        onSocket: _attachSocket,
+        manifest: () => <String, Object>{
           'name': 'اسم حيوان جماد',
           'short_name': 'حيوان جماد',
-          'start_url': '/',
+          'start_url': './',
+          'scope': './',
           'display': 'standalone',
           'background_color': '#f6f3ff',
           'theme_color': '#6f2dbd',
           'lang': 'ar',
           'dir': 'rtl',
-        }),
-      );
-    } else {
-      request.response.headers.contentType = ContentType.html;
-      request.response.write(_html);
-    }
-    await request.response.close();
+        },
+      ),
+    );
+    return invite.url.toString();
   }
 
   void _attachSocket(WebSocket socket) {
@@ -138,20 +128,6 @@ class IphoneWebBridge {
     }
   }
 
-  Future<String> _localAddress() async {
-    final interfaces = await NetworkInterface.list(
-      includeLoopback: false,
-      type: InternetAddressType.IPv4,
-    );
-    for (final interface in interfaces) {
-      for (final address in interface.addresses) {
-        if (!address.isLoopback && !address.address.startsWith('169.254.'))
-          return address.address;
-      }
-    }
-    return '0.0.0.0';
-  }
-
   Future<void> stop() async {
     for (final socket in _sockets.values) {
       await socket.close();
@@ -171,14 +147,25 @@ class IphoneWebBridge {
   static const String _html =
       r'''<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#6f2dbd"><link rel="manifest" href="/manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#6f2dbd"><link rel="manifest" href="manifest.json">
 <title>اسم حيوان جماد</title><style>
-:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#0f172a;background:#f4f7fb}*{box-sizing:border-box}html,body{height:100%;overflow:hidden}body{margin:0;padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));height:100dvh}.card{background:#fff;border-radius:18px;padding:10px;margin:6px 0;box-shadow:0 8px 22px #0f172a18}.hero{background:linear-gradient(135deg,#6d28d9,#0f766e);color:#fff;text-align:center}.letter{font-size:clamp(42px,9vh,68px);font-weight:900}.row{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.pill{padding:11px;border-radius:14px;background:#eee8ff;text-align:center;font-weight:800}input{width:100%;font-size:18px;padding:14px;border:1px solid #ddd3ef;border-radius:14px;margin:5px 0 9px}button{width:100%;border:0;border-radius:15px;padding:14px;font-size:17px;font-weight:900;background:#6f2dbd;color:white}.hidden{display:none}#join,#wait,#play,#results{max-height:100%;overflow:hidden}#play,#results{height:100%;display:flex;flex-direction:column}#play.hidden,#results.hidden{display:none}#fields{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}#fields input{padding:8px 10px;margin:2px 0 4px}.muted{color:#746b7e;text-align:center}.table-wrap{min-height:0;overflow:auto;border:1px solid #ddd3ef;border-radius:16px;max-height:60vh}table{border-collapse:collapse;width:100%;background:#fff;font-size:14px;min-width:490px}th,td{border:1px solid #ddd3ef;padding:4px 2px;text-align:center;white-space:normal;overflow:hidden;text-overflow:ellipsis}th{background:#eee8ff;position:sticky;top:0}.score{font-weight:900;color:#148f77}.danger{background:#c62828}.vote{display:flex;gap:8px}.vote button{width:auto;flex:1}.ok{background:#148f77}#ranking{overflow:auto}#proposal:not(.hidden){position:fixed;inset:auto 8px 8px;z-index:2}button:disabled{opacity:.55}#joinStatus{min-height:1em}
-</style></head><body>
-<section id="join" class="card hero"><h1>اسم • حيوان • جماد</h1><p>اكتب اسمك ثم ادخل الغرفة</p><input id="name" aria-label="اسم اللاعب" placeholder="اسم اللاعب"><button id="joinButton" onclick="join()">دخول اللعبة</button><p id="joinStatus" role="status"></p></section>
-<section id="wait" class="card hidden"><h2>تم الاتصال ✅</h2><p class="muted">بانتظار بدء اللعبة...</p></section>
-<section id="play" class="hidden"><div class="card hero"><div id="letter" class="letter">؟</div><div class="row"><div class="pill">الجولة <span id="round">0</span></div><div class="pill">الوقت <span id="time">60</span></div><div class="pill">متصل</div></div></div><div class="card" id="fields"></div><button id="submit" onclick="submitAnswers()">إنهاء وتسليم للجميع</button></section>
-<section id="results" class="hidden"><div class="card hero"><h2 id="resultTitle">النتائج</h2></div><div class="card table-wrap"><table id="resultsTable"></table></div><div class="card" id="ranking"></div><p class="muted">بانتظار الحرف التالي...</p></section>
+:root{color-scheme:light;font-family:system-ui,-apple-system,sans-serif;background:#faf4fc;color:#1d1b20;--accent:#65518a;--surface:#ebe4ed}
+*{box-sizing:border-box}body{margin:0;padding:env(safe-area-inset-top) max(10px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));min-height:100vh;min-height:100dvh}
+main{max-width:540px;margin:auto}header{min-height:58px;display:flex;align-items:center}h1{font-size:clamp(22px,7vw,30px);font-weight:600;margin:0}h2,h3,p{margin:0}button,input{font:inherit}button{width:100%;min-height:44px;border:0;border-radius:999px;padding:8px 18px;font-weight:750;background:var(--accent);color:white}button:disabled{opacity:.6}button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.hidden{display:none!important}.card{margin:6px 0;padding:14px;border-radius:16px;background:#f7f0f9}.hero{text-align:center}.muted{color:#494351;text-align:center;margin:12px 0}#join,#wait{border-radius:22px}#join h2,#wait h2{margin:2px 0 7px}#wait{background:linear-gradient(135deg,#6d28d9,#075985);color:white}#wait .muted{color:#fff}#joinStatus{min-height:1.3em;margin:8px 0 0}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.pill{padding:12px 5px;border-radius:16px;display:grid;gap:4px;background:var(--surface);text-align:center;font-size:18px}.pill strong{font-size:34px;line-height:1.2}
+progress{display:block;width:100%;height:4px;margin:5px 0 9px;border:0;border-radius:99px;overflow:hidden;appearance:none;background:#ddd4e2;color:var(--accent)}progress::-webkit-progress-bar{background:#ddd4e2}progress::-webkit-progress-value{background:var(--accent)}progress::-moz-progress-bar{background:var(--accent)}progress.urgent::-webkit-progress-value{background:#a32c2c}progress.urgent::-moz-progress-bar{background:#a32c2c}
+.field{position:relative;margin:3px 0 7px;padding-top:16px}.field input,#name{width:100%;min-height:44px;font-size:20px;color:inherit;background:transparent;border:0;border-bottom:1px solid #7b7482;outline:none;padding:3px 2px 8px;border-radius:0}.field input:focus,#name:focus{border-bottom:2px solid var(--accent);padding-bottom:7px}.field input::placeholder{color:transparent}.field input:focus::placeholder{color:#62586b}.field label{position:absolute;inset-inline-start:1px;top:24px;color:#494351;font-size:20px;pointer-events:none}.field:focus-within label,.field:has(input:not(:placeholder-shown)) label{top:0;color:var(--accent);font-size:14px;font-weight:650}#name{margin:10px 0 14px}.field input:disabled{opacity:.7}#submit{margin:8px 0}
+.results-title{background:#eadcfa;color:#4b3a70;text-align:center;padding:15px}#resultsList{display:grid;gap:6px}.player{background:#f7f0f9;border:1px solid #39333d;border-radius:14px;padding:12px;overflow-wrap:anywhere}.player h3{font-weight:850;font-size:18px}.stats,.answers{display:flex;column-gap:12px;row-gap:5px;flex-wrap:wrap;margin-top:8px}.answers{padding-top:8px;border-top:1px solid #cdc4d1}.answers span{max-width:100%}
+#proposal:not(.hidden){position:fixed;inset:auto max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));z-index:2;max-width:540px;margin-inline:auto;border:1px solid var(--accent);box-shadow:0 10px 28px #25173442}.vote{display:flex;gap:8px;margin-top:8px}.vote button{flex:1}.ok{background:#1d6d58}.danger{background:#a32c2c}
+@media(max-height:680px){header{min-height:48px}.pill{padding:7px 4px}.pill strong{font-size:28px}.field{margin-bottom:2px}}
+</style></head><body><main>
+<header><h1>اسم • حيوان • جماد</h1></header>
+<section id="join" class="card hero"><h2>دخول اللعبة</h2><p>اكتب اسمك ثم ادخل الغرفة</p><input id="name" aria-label="اسم اللاعب" placeholder="اسم اللاعب"><button id="joinButton" onclick="join()">دخول اللعبة</button><p id="joinStatus" role="status"></p></section>
+<section id="wait" class="card hero hidden"><h2>تم الاتصال</h2><p class="muted">بانتظار بدء اللعبة...</p></section>
+<section id="play" class="hidden"><div class="row"><div class="pill">الجولة <strong id="round">0</strong></div><div class="pill">الحرف <strong id="letter">؟</strong></div><div class="pill">الوقت <strong id="time">60</strong></div></div><progress id="timeBar" aria-label="الوقت المتبقي" max="60" value="60"></progress><div id="fields"></div><button id="submit" onclick="submitAnswers()">إنهاء الجولة للجميع</button></section>
+<section id="results" class="hidden"><div class="card results-title"><h2 id="resultTitle">النتائج</h2></div><div id="resultsList"></div><p class="muted">بانتظار الحرف التالي...</p></section>
+</main>
 <div id="proposal" class="card hidden"><h3>طلب تعديل نقاط</h3><p id="proposalText"></p><div class="vote"><button class="ok" onclick="vote(true)">موافقة</button><button class="danger" onclick="vote(false)">رفض</button></div></div>
 <script>
 const cats=['اسم','حيوان','جماد','نبات','بلاد'];let ws,playerId,currentRound=0,timer,currentProposal='',playing=false,ac=null;function audio(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();return ac}catch(e){return null}}const beep=(f=650,d=.12,gain=.07)=>{const a=audio();if(!a)return;const o=a.createOscillator(),g=a.createGain();o.frequency.value=f;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(gain,a.currentTime);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+d);o.start();o.stop(a.currentTime+d)};document.addEventListener('pointerdown',audio,{once:true});
@@ -190,7 +177,7 @@ function join(){
   button.disabled=true;
   byId('joinStatus').textContent='جارٍ الاتصال...';
   audio();beep(520,.05,.035);
-  ws=new WebSocket(`ws://${location.host}/ws`);
+  ws=new WebSocket(`ws://${location.host}${location.pathname}ws`);
   ws.onopen=()=>ws.send(JSON.stringify({type:'join',name}));
   ws.onmessage=e=>handle(JSON.parse(e.data));
   ws.onclose=()=>{
@@ -214,10 +201,10 @@ function handle(m){
       input.id='answer-'+i;input.dataset.cat=c;input.placeholder=c+' يبدأ بحرف '+m.letter;
       input.enterKeyHint=i===cats.length-1?'done':'next';
       label.htmlFor=input.id;label.textContent=c;
-      fields.append(label,input);
+      const field=document.createElement('div');field.className='field';field.append(label,input);fields.append(field);
     });
     fields.scrollTop=0;
-    byId('submit').disabled=false;byId('submit').textContent='إنهاء وتسليم للجميع';
+    byId('submit').disabled=false;byId('submit').textContent='إنهاء الجولة للجميع';
     startTimer(m.seconds||60);beep(900,.2);show('play');
   }
   if(m.type==='round_stop'&&(m.round==null||m.round===currentRound))submitAnswers(false);
@@ -234,34 +221,30 @@ function handle(m){
   }
 }
 function renderResults(m){
-  byId('resultTitle').textContent=`نتيجة حرف ${m.letter}`;
+  byId('resultTitle').textContent=`نتائج حرف ${m.letter}`;
   const names=m.names||{},answers=m.answers||{},points=m.points||{},scores=m.scores||{};
-  const table=byId('resultsTable');table.replaceChildren();
-  function addRow(cells,heading=false){
-    const row=document.createElement('tr');
-    cells.forEach((value,index)=>{
-      const cell=document.createElement(heading||index===0?'th':'td');
-      cell.textContent=value;row.append(cell);
-    });
-    table.append(row);
-  }
-  addRow(['اللاعب',...cats,'نقاط الجولة','المجموع'],true);
-  Object.keys(points).forEach(id=>addRow([names[id]||'لاعب',
-    ...cats.map(c=>(answers[id]||{})[c]||'—'),points[id],scores[id]||0]));
-  const ranking=byId('ranking');ranking.replaceChildren();
-  const heading=document.createElement('h3');heading.textContent='الترتيب';ranking.append(heading);
-  Object.keys(scores).sort((a,b)=>scores[b]-scores[a]).forEach((id,i)=>{
-    const line=document.createElement('p');line.textContent=`${i+1}. ${names[id]||'لاعب'} — ${scores[id]}`;ranking.append(line);
+  const list=byId('resultsList');list.replaceChildren();
+  const ids=[...new Set([...Object.keys(scores),...Object.keys(points)])];
+  const chip=(content)=>{const span=document.createElement('span');span.textContent=content;return span};
+  ids.sort((a,b)=>(scores[b]||0)-(scores[a]||0)).forEach(id=>{
+    const card=document.createElement('article');card.className='player';
+    const name=document.createElement('h3');name.textContent=names[id]||'لاعب';
+    const stats=document.createElement('div');stats.className='stats';
+    stats.append(chip(`الجولة: ${points[id]||0}`),chip(`المجموع: ${scores[id]||0}`));
+    const cells=document.createElement('div');cells.className='answers';
+    cats.forEach(c=>cells.append(chip(`${c}: ${(answers[id]||{})[c]||'—'}`)));
+    card.append(name,stats,cells);list.append(card);
   });
   show('results');
 }
 function startTimer(seconds){
   clearInterval(timer);
   const endsAt=Date.now()+seconds*1000;
+  const timeBar=byId('timeBar');timeBar.max=seconds;timeBar.value=seconds;timeBar.classList.toggle('urgent',seconds<=10);
   byId('time').textContent=seconds;
   timer=setInterval(()=>{
     const remaining=Math.max(0,Math.ceil((endsAt-Date.now())/1000));
-    byId('time').textContent=remaining;
+    byId('time').textContent=remaining;timeBar.value=remaining;timeBar.classList.toggle('urgent',remaining<=10);
     if(!remaining){clearInterval(timer);submitAnswers(true)}
   },250);
 }

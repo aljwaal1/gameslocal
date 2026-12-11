@@ -203,6 +203,34 @@ void main() {
     });
   }
 
+  testWidgets('host accepts steering only for a live peer in a running round',
+      (tester) async {
+    final core = PlaneTestCore(mode: LocalNetworkMode.host);
+    addTearDown(core.dispose);
+    await tester
+        .pumpWidget(MaterialApp(home: FuelPlaneGameScreen(networkCore: core)));
+    final dynamic flight = tester.state(find.byType(FuelPlaneGameScreen));
+    core.receive({'action': 'plane_control', 'x': .72});
+    await tester.pump();
+    expect(flight.remoteX, .5);
+    core.receive({'action': 'plane_start_request'});
+    await tester.pump();
+    core.receive({'action': 'plane_control', 'x': .72});
+    await tester.pump();
+    expect(flight.remoteX, .72);
+    core.receive({'action': 'plane_start_request'});
+    await tester.pump();
+    expect(flight.remoteX, .72, reason: 'cannot reset a live round');
+    core.receive({'action': 'plane_control', 'x': double.infinity});
+    await tester.pump();
+    expect(flight.remoteX, .72);
+    flight.remoteAlive = false;
+    core.receive({'action': 'plane_control', 'x': .31});
+    await tester.pump();
+    expect(flight.remoteX, .72);
+    await unmount(tester);
+  });
+
   testWidgets('host start packet, scaled steps, shots, fuel and scoring',
       (tester) async {
     final core = PlaneTestCore(mode: LocalNetworkMode.host);

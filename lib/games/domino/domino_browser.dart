@@ -8,24 +8,30 @@ window.mountArcade = ({canvas,hud,controls,status,send,tone}) => {
   css.textContent = `
 .dm-hud,.dm-controls{display:grid;gap:8px;min-width:0}
 .dm-scores{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;text-align:center}
-.dm-scores div{padding:8px 3px;border-radius:10px;background:#172d43;color:#e2f0ff;font-size:.78rem}
-.dm-scores strong{display:block;color:#84ffda;font-size:1.15rem;font-variant-numeric:tabular-nums}
-.dm-board{background:radial-gradient(ellipse at center,#146358,#073c37);border:1px solid #539c80;border-radius:14px;padding:11px 8px;min-width:0}
-.dm-board-label{color:#def6dd;font-weight:800;font-size:.82rem;margin:0 0 6px;text-align:center}
-.dm-chain,.dm-rack{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:5px;direction:ltr}
-.dm-chain{margin:0;padding:0;list-style:none;min-height:32px;color:#e1f6ed;font-size:.82rem}
-.dm-rack{padding:6px 0 8px}
-.dm-tile,.dm-rack button.dm-tile{background:#fff2cf;color:#162526;border:1px solid #c2ab7b;box-shadow:0 2px 0 #ad915d;display:inline-grid;grid-template-columns:1fr 1fr;align-items:center;padding:2px;min-width:0;margin:0;border-radius:6px;direction:ltr}
-.dm-chain .dm-tile{width:39px;height:24px;min-height:0}
-.dm-chain .dm-tile:first-child,.dm-chain .dm-tile:last-child{outline:1px solid #92ffbc;outline-offset:1px}
-.dm-rack button.dm-tile{width:62px;height:46px;padding:3px}
-.dm-rack button.dm-tile:not(:disabled){border:2px solid #88ffbd;background:#fff8e2;box-shadow:0 2px 0 #539976}
-.dm-rack button.dm-tile:disabled{opacity:.64}
-.dm-tile svg{display:block;width:100%;max-height:100%;fill:currentColor}
-.dm-tile svg + svg{border-left:1px solid #756540}
+.dm-scores div{padding:8px 3px;border-radius:12px;background:#18372e;border:1px solid #ffffff20;color:#eef7f3;font-size:.78rem}
+.dm-scores strong{display:block;color:#ffe0a3;font-size:1.15rem;font-variant-numeric:tabular-nums}
+.dm-board{background:linear-gradient(135deg,#507267,#203a31,#567e70);border-radius:28px;padding:7px;min-width:0;box-shadow:0 8px 20px #0009}
+.dm-felt{background:linear-gradient(225deg,#004d3a,#08745a);border:1.5px solid #32d6a055;border-radius:22px;overflow:hidden}
+.dm-board-label{color:#ffe0a3;font-weight:800;font-size:.82rem;margin:0;padding:7px 4px;text-align:center}
+.dm-chain{position:relative;direction:ltr;margin:0;padding:0;list-style:none;height:clamp(180px,35vh,260px);
+  color:#eef7f3;font-size:.9rem}
+.dm-chain:empty{display:none}
+.dm-rack{background:#132a23;border-top:1px solid #4a796955;border-radius:8px;padding:8px;
+  display:flex;align-items:center;gap:5px;overflow-x:auto;min-width:0}
+.dm-tile,.dm-rack button.dm-tile{background:linear-gradient(135deg,#fffcf2,#e2e9dd);color:#102824;
+  border:1.1px solid #8e9a94;box-shadow:0 3px 5px #0006;display:grid;grid-template-columns:1fr 1fr;
+  grid-template-rows:1fr;align-items:center;padding:0;min-width:0;min-height:0;margin:0;border-radius:7px;direction:ltr}
+.dm-chain .dm-tile{position:absolute}
+.dm-tile.dm-vertical,.dm-rack button.dm-tile{grid-template-columns:1fr;grid-template-rows:1fr 1fr}
+.dm-rack button.dm-tile{flex:0 0 45px;height:78px;border-radius:10px}
+.dm-rack button.dm-tile:not(:disabled){border:2.3px solid #38d9a9;box-shadow:0 3px 10px #00d6a055;transform:translateY(-3px)}
+.dm-rack button.dm-tile:disabled{opacity:.76}
+.dm-tile svg{display:block;width:100%;height:100%;min-height:0;fill:currentColor}
+.dm-tile svg + svg{border-left:1.2px solid #81958d}
+.dm-tile.dm-vertical svg + svg{border-left:0;border-top:1.2px solid #81958d}
 .dm-actions{display:flex;flex-wrap:wrap;gap:6px}
-.dm-actions button{flex:1;min-width:92px}
-.dm-actions button + button{background:#baddff;color:#142e50}
+.dm-actions button{flex:1;min-width:92px;background:#0e6f55;color:#fff}
+.dm-actions button + button{background:none;color:#ffd98b;border:1px solid #ffd98b66}
 #status:empty{display:none}
 `;
   document.head.appendChild(css);
@@ -47,7 +53,9 @@ window.mountArcade = ({canvas,hud,controls,status,send,tone}) => {
   const boardLabel = node('p','dm-board-label');
   const chain = node('ol','dm-chain');
   chain.setAttribute('aria-label','سلسلة قطع الدومينو');
-  board.append(boardLabel,chain);
+  const felt = node('div','dm-felt');
+  felt.append(boardLabel,chain);
+  board.append(felt);
   hud.append(scores,board);
 
   const rackLabel = node('p','dm-board-label','قطعك');
@@ -63,26 +71,65 @@ window.mountArcade = ({canvas,hud,controls,status,send,tone}) => {
   const svgNs = 'http://www.w3.org/2000/svg';
   const spots = count => {
     const svg = document.createElementNS(svgNs,'svg');
-    svg.setAttribute('viewBox','0 0 30 34');
+    svg.setAttribute('viewBox','0 0 100 100');
     svg.setAttribute('aria-hidden','true');
     for (const i of pips[count]) {
       const dot = document.createElementNS(svgNs,'circle');
-      dot.setAttribute('cx',String(7+(i%3)*8));
-      dot.setAttribute('cy',String(8+Math.floor(i/3)*9));
-      dot.setAttribute('r','2.55');
+      dot.setAttribute('cx',String(27+(i%3)*23));
+      dot.setAttribute('cy',String(27+Math.floor(i/3)*23));
+      dot.setAttribute('r','8.8');
       svg.appendChild(dot);
     }
     return svg;
   };
-  const tile = (tag,l,r) => {
-    const el = node(tag,'dm-tile');
+  const tile = (tag,l,r,vertical=false) => {
+    const el = node(tag,vertical?'dm-tile dm-vertical':'dm-tile');
     el.setAttribute('aria-label',l+' و'+r);
     el.append(spots(l),spots(r));
     return el;
   };
+  // Port the native GeometricDominoChain presentation; this never alters the board snapshot.
+  function layoutChain(pairs, width, height) {
+    let layout;
+    for (let multiplier=1; ; multiplier*=.88) {
+      let x=0, y=0, direction=1;
+      let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+      const span=Math.max(100,width-20);
+      const pieces=pairs.map(([l,r],i) => {
+        const scale=multiplier*(pairs.length<=3?1:Math.max(.76,1-Math.min(i,pairs.length-1-i)*.055));
+        const long=54*scale, short=29*scale;
+        const vertical=i>0 && (direction>0?span-x:x)<long;
+        const cx=vertical?x:x+direction*long/2;
+        const cy=vertical?y+long/2:y;
+        const w=vertical?short:long, h=vertical?long:short;
+        const flip=!vertical&&direction<0;
+        if (vertical) {y+=long;direction*=-1;} else x+=direction*long;
+        left=Math.min(left,cx-w/2); right=Math.max(right,cx+w/2);
+        top=Math.min(top,cy-h/2); bottom=Math.max(bottom,cy+h/2);
+        return {l:flip?r:l,r:flip?l:r,vertical,x:cx-w/2,y:cy-h/2,w,h};
+      });
+      layout={pieces,dx:(width-right+left)/2-left,dy:(height-bottom+top)/2-top};
+      if ((right-left<=width-12 && bottom-top<=height-12) || multiplier<=.22) return layout;
+    }
+  }
+  function renderChain() {
+    const pairs=saved ? saved.board : [];
+    if (!pairs.length) {chain.replaceChildren();return;}
+    // The chain may be empty from the previous turn; read the felt's inner width.
+    const width=felt.clientWidth;
+    const height=Math.max(180,Math.min(innerHeight*.35,260));
+    const {pieces,dx,dy}=layoutChain(pairs,width,height);
+    chain.replaceChildren(...pieces.map(piece => {
+      const el=tile('li',piece.l,piece.r,piece.vertical);
+      Object.assign(el.style,{left:(piece.x+dx)+'px',top:(piece.y+dy)+'px',
+        width:piece.w+'px',height:piece.h+'px'});
+      return el;
+    }));
+  }
   let saved = null, active = false, pending = false, pendingTimer = 0, handshake = 0;
   const validPip = n => Number.isInteger(n) && n >= 0 && n < 7;
   const request = () => send({game:'domino',action:'browser_domino_ready'});
+  window.addEventListener('resize',renderChain);
 
   function play(action,values) {
     if (!active || !saved || !saved.guestTurn || pending) return;
@@ -114,9 +161,9 @@ window.mountArcade = ({canvas,hud,controls,status,send,tone}) => {
     boardLabel.textContent = data.board.length
       ? 'الطرفان: '+data.board[0][0]+' و'+data.board[data.board.length-1][1]
       : 'الطاولة فارغة. ابدأ بأي قطعة من قطعك.';
-    chain.replaceChildren(...data.board.map(pair => tile('li',pair[0],pair[1])));
+    renderChain();
     rack.replaceChildren(...data.rack.map(piece => {
-      const button = tile('button',piece.left,piece.right);
+      const button = tile('button',piece.left,piece.right,true);
       button.type = 'button';
       button.disabled = !(canAct && piece.playable);
       button.addEventListener('click',() => play('play',{left:piece.left,right:piece.right}));

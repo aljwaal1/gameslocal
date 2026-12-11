@@ -186,9 +186,12 @@ void main() {
     await tester.tap(button);
     await tester.pump();
 
-    final submission = host.moves
-        .firstWhere((message) => message['action'] == 'categories_submit');
-    expect(submission['answers']['بلاد'], 'بلجيكا');
+    expect(host.moves.where((m) => m.containsKey('answers')), isEmpty,
+        reason: 'the host must not publish its own submission before results');
+    host.submit('guest', 1, 'بلال', endAll: false);
+    await tester.pump();
+    final revealed = host.results.single['answers'];
+    expect(revealed['host']['بلاد'], 'بلجيكا');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

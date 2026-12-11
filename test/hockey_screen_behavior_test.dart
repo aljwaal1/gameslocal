@@ -32,11 +32,12 @@ class _Core extends LocalNetworkCore {
     sent.add(payload);
   }
 
-  void receive(Map<String, dynamic> payload) => incoming.add(
+  void receive(Map<String, dynamic> payload, {String sender = 'peer'}) =>
+      incoming.add(
         NetworkMessage(
           type: NetworkMessageType.move,
           gameId: 'air_hockey',
-          senderId: 'peer',
+          senderId: sender,
           payload: payload,
         ),
       );
@@ -208,6 +209,47 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     core.dispose();
   });
+  for (final sender in ['browser-guest', 'native-peer']) {
+    testWidgets('host ignores $sender steering after the fifth goal',
+        (tester) async {
+      final core = _Core(LocalNetworkMode.host);
+      addTearDown(core.dispose);
+      final dynamic state = await mount(tester, core: core);
+      core.receive({'action': 'hockey_control', 'x': .28, 'y': .8},
+          sender: sender);
+      await tester.pump();
+      expect(state.top.dx, closeTo(.28, 1e-8));
+      expect(state.top.dy, closeTo(.20, 1e-8));
+
+      state.bottomScore = 4;
+      state.puck = const Offset(.5, -.1);
+      state.velocity = Offset.zero;
+      state.lastMicros = 1;
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(state.playing, isFalse);
+      expect(state.bottomScore, 5);
+      final stoppedPaddle = state.top;
+      final stoppedPuck = state.puck;
+      final stoppedVelocity = state.topVelocity;
+      core.receive({'action': 'hockey_control', 'x': .82, 'y': .6},
+          sender: sender);
+      await tester.pump();
+      expect(state.top, stoppedPaddle);
+      expect(state.topVelocity, stoppedVelocity);
+      expect(state.puck, stoppedPuck);
+      expect(state.bottomScore, 5);
+
+      await tester.tap(find.text('مباراة جديدة'));
+      await tester.pump();
+      expect(state.playing, isTrue);
+      core.receive({'action': 'hockey_control', 'x': .81, 'y': .69},
+          sender: sender);
+      await tester.pump();
+      expect(state.top.dx, closeTo(.81, 1e-8));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   for (final kind in NetworkConnectionKind.values) {
     testWidgets(
       '$kind client preserves mirrored score and authoritative state',
