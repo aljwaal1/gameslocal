@@ -18,6 +18,23 @@ bool roadContactDuring({
   required double carX,
   required double previousCarY,
   required double carY,
+}) =>
+    roadFirstContact(
+      previousPlayerX: previousPlayerX,
+      playerX: playerX,
+      carX: carX,
+      previousCarY: previousCarY,
+      carY: carY,
+    ) !=
+    null;
+
+/// Entry fraction into the contact box, or null if the paths do not overlap.
+double? roadFirstContact({
+  required double previousPlayerX,
+  required double playerX,
+  required double carX,
+  required double previousCarY,
+  required double carY,
 }) {
   final horizontal = _overlap(
     previousPlayerX - carX,
@@ -29,10 +46,10 @@ bool roadContactDuring({
     carY - RoadSceneGeometry.playerY,
     roadContactHalfDepth,
   );
-  return horizontal != null &&
-      vertical != null &&
-      math.max(horizontal.$1, vertical.$1) <
-          math.min(horizontal.$2, vertical.$2);
+  if (horizontal == null || vertical == null) return null;
+  final enter = math.max(horizontal.$1, vertical.$1);
+  final leave = math.min(horizontal.$2, vertical.$2);
+  return enter < leave ? enter : null;
 }
 
 (double, double)? _overlap(double a, double b, double radius) {

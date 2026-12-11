@@ -33,6 +33,7 @@ class RoadTestCore extends LocalNetworkCore {
           double x = .5,
           double hostX = .72,
           double trafficY = .82,
+          double secondTrafficY = .46,
           bool crashed = false,
           int passed = 12}) =>
       incoming.add(NetworkMessage(
@@ -55,7 +56,7 @@ class RoadTestCore extends LocalNetworkCore {
             'resultText': crashed ? 'فزت بالسباق' : '',
             'cars': [
               {'x': .28, 'y': trafficY, 'lane': 1, 'factor': .8},
-              {'x': .64, 'y': .46, 'lane': 3, 'factor': 1.0}
+              {'x': .64, 'y': secondTrafficY, 'lane': 3, 'factor': 1.0}
             ]
           }));
   void receiveSteering(String sender, double x) => incoming.add(NetworkMessage(
@@ -281,6 +282,38 @@ void main() {
     expect(core.sent.last['resultText'], contains('تعادل'));
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final hostFirst in [true, false]) {
+    testWidgets(
+      'LAN race adjudicates the first impact inside the tick (host first: $hostFirst)',
+      (tester) async {
+        final core = RoadTestCore();
+        addTearDown(core.dispose);
+        await tester.pumpWidget(
+          MaterialApp(home: RetroRoadGameScreen(networkCore: core)),
+        );
+        core.receive(
+          x: .64,
+          hostX: .28,
+          trafficY: hostFirst ? .82 : .75,
+          secondTrafficY: hostFirst ? .75 : .82,
+        );
+        await tester.pump();
+        core.mode = LocalNetworkMode.host;
+        final dynamic race = tester.state(find.byType(RetroRoadGameScreen));
+        race.tick();
+        await tester.pump();
+        expect(race.localCrashed, hostFirst);
+        expect(race.remoteCrashed, !hostFirst);
+        expect(core.sent.last['running'], isFalse);
+        expect(
+          core.sent.last['resultText'],
+          hostFirst ? 'فاز اللاعب الآخر' : 'فزت بالسباق',
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 
   testWidgets('live host collision stops race at the unchanged contact plane',
       (tester) async {

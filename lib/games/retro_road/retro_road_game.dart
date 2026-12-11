@@ -298,31 +298,35 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
     }
     // Both seats follow the same swept world trajectory on the host.
     // Network controls specify a target, never a collision coordinate.
-    bool advance(RoadSteeringMotion carSteering) {
-      var collision = false;
+    double? advance(RoadSteeringMotion carSteering) {
+      double? firstImpact;
       carSteering.step(
         step * ArcadeTiming.referenceSeconds,
         grip: 1 / weather.steering,
         onSegment: (x0, x1, t0, t1) {
-          if (collision) return;
-          collision = cars.any((car) {
+          if (firstImpact != null) return;
+          for (final car in cars) {
             final movement = travel * car.factor;
-            return roadContactDuring(
+            final fraction = roadFirstContact(
               previousPlayerX: x0,
               playerX: x1,
               carX: car.x,
               previousCarY: car.y - movement * (1 - t0),
               carY: car.y - movement * (1 - t1),
             );
-          });
+            if (fraction == null) continue;
+            final impact = t0 + fraction * (t1 - t0);
+            final previous = firstImpact;
+            if (previous == null || impact < previous) firstImpact = impact;
+          }
         },
       );
-      return collision;
+      return firstImpact;
     }
 
-    final ownCollision = advance(_steering);
+    final ownImpact = advance(_steering);
     playerX = _steering.position;
-    final guestCollision = isNetworkGame && advance(_guestSteering);
+    final guestImpact = isNetworkGame ? advance(_guestSteering) : null;
     if (isNetworkGame) remoteX = _guestSteering.position;
     final before = cars.length;
     cars.removeWhere((c) => c.y > 1.15);
@@ -342,11 +346,18 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
     }
 
     if (isNetworkGame) {
-      if (!localCrashed && ownCollision) {
+      // Pick the first contact on the shared host timeline, not every hit
+      // between two redraws. Allow for floating-point round-off on a true tie.
+      const tieEpsilon = 1e-8;
+      if (!localCrashed &&
+          ownImpact != null &&
+          (guestImpact == null || ownImpact <= guestImpact + tieEpsilon)) {
         localCrashed = true;
         event = 4;
       }
-      if (!remoteCrashed && guestCollision) {
+      if (!remoteCrashed &&
+          guestImpact != null &&
+          (ownImpact == null || guestImpact <= ownImpact + tieEpsilon)) {
         remoteCrashed = true;
         event = 4;
       }
@@ -359,7 +370,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
             ? 'تعادل — اصطدمتما معًا'
             : (localCrashed ? 'فاز اللاعب الآخر' : 'فزت بالسباق');
       }
-    } else if (ownCollision) {
+    } else if (ownImpact != null) {
       running = false;
       gameOver = true;
       best = max(best, score);

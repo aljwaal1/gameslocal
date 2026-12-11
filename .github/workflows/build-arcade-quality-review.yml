@@ -2,7 +2,7 @@ name: GamesLocal Arcade Quality Review APK
 
 on:
   push:
-    branches: [review/world-arcade-dec11]
+    branches: [review/world-arcade-dec11, review/arcade-race-order-dec11]
 
 permissions:
   contents: read
@@ -82,8 +82,14 @@ jobs:
               }
           }
           GRADLE
+          case "$GITHUB_REF_NAME" in
+            review/arcade-race-order-dec11) REVIEW_ID=com.explapp.gameslocal.raceorder; REVIEW_LABEL='GamesLocal Race Review'; APK_NAME=GamesLocal-Race-Review.apk ;;
+            *) REVIEW_ID=com.explapp.gameslocal.arcadereview; REVIEW_LABEL='GamesLocal Arcade Review'; APK_NAME=GamesLocal-Arcade-Review.apk ;;
+          esac
+          export REVIEW_ID REVIEW_LABEL
           python3 - <<'PY'
           from pathlib import Path
+          from os import environ
           manifest = Path('android/app/src/main/AndroidManifest.xml')
           source = manifest.read_text(encoding='utf-8')
           marker = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
@@ -94,14 +100,14 @@ jobs:
           source = source.replace(marker, marker + '\n' + '\n'.join(additions), 1)
           assert 'android:label="gameslocal"' in source
           manifest.write_text(source.replace('android:label="gameslocal"',
-              'android:label="GamesLocal Arcade Review"', 1), encoding='utf-8')
+              'android:label="' + environ['REVIEW_LABEL'] + '"', 1), encoding='utf-8')
           # An independently installable review APK never replaces the existing app.
           app_gradle = Path('android/app/build.gradle.kts')
           gradle_source = app_gradle.read_text(encoding='utf-8')
           previous_id = 'applicationId = "com.explapp.gameslocal"'
           assert gradle_source.count(previous_id) == 1
           app_gradle.write_text(gradle_source.replace(previous_id,
-              'applicationId = "com.explapp.gameslocal.arcadereview"', 1), encoding='utf-8')
+              'applicationId = "' + environ['REVIEW_ID'] + '"', 1), encoding='utf-8')
           PY
           built=0
           for attempt in 1 2; do
@@ -116,14 +122,14 @@ jobs:
           done
           test "$built" -eq 1
           mkdir -p review-apk
-          cp build/app/outputs/flutter-apk/app-release.apk review-apk/GamesLocal-Arcade-Review.apk
+          cp build/app/outputs/flutter-apk/app-release.apk "review-apk/$APK_NAME"
           cd review-apk
-          unzip -tq GamesLocal-Arcade-Review.apk
+          unzip -tq "$APK_NAME"
           tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          "$tools_dir/apksigner" verify --verbose --print-certs GamesLocal-Arcade-Review.apk | tee ../diagnostics/signature.txt
-          "$tools_dir/aapt" dump badging GamesLocal-Arcade-Review.apk > ../diagnostics/badging.txt
-          grep -F "package: name='com.explapp.gameslocal.arcadereview'" ../diagnostics/badging.txt
-          sha256sum GamesLocal-Arcade-Review.apk | tee SHA256SUMS
+          "$tools_dir/apksigner" verify --verbose --print-certs "$APK_NAME" | tee ../diagnostics/signature.txt
+          "$tools_dir/aapt" dump badging "$APK_NAME" > ../diagnostics/badging.txt
+          grep -F "package: name='$REVIEW_ID'" ../diagnostics/badging.txt
+          sha256sum "$APK_NAME" | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: gameslocal-arcade-review-apk
