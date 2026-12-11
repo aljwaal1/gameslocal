@@ -293,8 +293,8 @@ void main() {
           MaterialApp(home: RetroRoadGameScreen(networkCore: core)),
         );
         core.receive(
-          x: .64,
-          hostX: .28,
+          x: .28,
+          hostX: .64,
           trafficY: hostFirst ? .82 : .75,
           secondTrafficY: hostFirst ? .75 : .82,
         );
