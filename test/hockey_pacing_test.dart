@@ -24,7 +24,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       state.puck = const Offset(.5, .5);
       state.velocity = const Offset(.4, 0);
-      await tester.pump(const Duration(milliseconds: 30));
+      // Multiples of 25 ms contain whole 120 Hz physics steps regardless of
+      // the fractional frame carried through the speed menu animation.
+      await tester.pump(const Duration(milliseconds: 50));
       return ((state.puck as Offset).dx - .5);
     }
 
@@ -37,10 +39,10 @@ void main() {
 
     state.puck = const Offset(.5, .5);
     state.velocity = const Offset(40, 0);
-    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 25));
     final actualPixels =
         ((state.puck as Offset).dx - .5) * (state.fieldSize as Size).width;
-    expect(actualPixels, greaterThan(10));
-    expect(actualPixels, lessThanOrEqualTo(900 * .016 + .00001));
+    expect(actualPixels, greaterThan(20));
+    expect(actualPixels, lessThanOrEqualTo(900 * .025 + .00001));
   });
 }

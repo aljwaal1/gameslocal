@@ -21,6 +21,8 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
   }
   canvas.setAttribute('aria-label', 'ميدان طائرة الوقود');
   hud.dir = controls.dir = status.dir = 'rtl';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-atomic', 'true');
 
   const fuelCard = document.createElement('div');
   const fuelValue = document.createElement('strong');
@@ -222,13 +224,15 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
       if (flowActive) window.requestAnimationFrame?.(sizeFlightField);
       else canvas.style.maxWidth = 'min(400px, 52vh)';
     }
-    if (!online) status.textContent = 'بانتظار الاتصال بالمضيف';
-    else if (!ready) status.textContent = 'متصل • بانتظار فتح اللعبة على جهاز المضيف';
-    else if (requested) status.textContent = 'أُرسل طلب بدء الجولة';
-    else if (s && s.gameOver) status.textContent = result(s);
-    else if (s && s.running) status.textContent = !s.guestAlive ? 'تحطمت طائرتك • شاهد بقية المهمة' :
+    let message;
+    if (!online) message = 'بانتظار الاتصال بالمضيف';
+    else if (!ready) message = 'متصل • بانتظار فتح اللعبة على جهاز المضيف';
+    else if (requested) message = 'أُرسل طلب بدء الجولة';
+    else if (s && s.gameOver) message = result(s);
+    else if (s && s.running) message = !s.guestAlive ? 'تحطمت طائرتك • شاهد بقية المهمة' :
       low ? 'وقود حرج • التقط عبوة الوقود الخضراء' : s.objects.some(o=>o.type===1 && o.dodgeOnly===true) ? 'تفادَ العائق البرتقالي • لا تكسره النيران' : 'اسحب يمينًا ويسارًا • إطلاق النار تلقائي';
-    else status.textContent = 'جاهز للطيران مع المضيف';
+    else message = 'جاهز للطيران مع المضيف';
+    if (status.textContent !== message) status.textContent = message;
   }
 
   // Match PlaneStageScenery and PlaneScenePainter. This view paints host
@@ -439,6 +443,12 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
         ctx.lineTo(x-r,y);ctx.closePath();ctx.strokeStyle=color;ctx.lineWidth=width;
         ctx.stroke();
       }
+      // A light exclamation on a dark backing is legible independently of hue.
+      ellipse(x,y,r*.32,r*.54,'#291a17');
+      ctx.beginPath();ctx.moveTo(x,y-r*.29);ctx.lineTo(x,y+r*.08);
+      ctx.strokeStyle='#fff4d1';ctx.lineWidth=Math.max(1.5,r*.12);
+      ctx.lineCap='round';ctx.stroke();
+      ellipse(x,y+r*.26,Math.max(.9,r*.067),Math.max(.9,r*.067),'#fff4d1');
     }
   }
   function draw() {

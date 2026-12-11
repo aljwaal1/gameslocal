@@ -7,7 +7,7 @@ typedef RoadSteeringSegment = void Function(
   double toFraction,
 );
 
-/// Solo steering at the existing world-space collision plane.
+/// Race steering at the existing world-space collision plane.
 /// A damped steering response is sampled in seconds, not per input event.
 class RoadSteeringMotion {
   RoadSteeringMotion({this.response = 18});
@@ -25,9 +25,9 @@ class RoadSteeringMotion {
   double get target => _target;
   double get lean => (_velocity * .12).clamp(-.55, .55);
 
-  void reset() {
-    _position = neutral;
-    _target = neutral;
+  void reset([double x = neutral]) {
+    _position = x.isFinite ? x.clamp(minX, maxX) : neutral;
+    _target = _position;
     _velocity = 0;
   }
 

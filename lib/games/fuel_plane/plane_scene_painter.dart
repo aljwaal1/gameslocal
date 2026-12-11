@@ -357,6 +357,24 @@ class PlaneScenePainter extends CustomPainter {
                 ..style = PaintingStyle.stroke
                 ..strokeWidth = 2
                 ..color = const Color(0xffffb654));
+          // Match the Safari marker; convey danger independently of hue.
+          canvas.drawOval(
+            Rect.fromCenter(center: center, width: r * .64, height: r * 1.08),
+            Paint()..color = const Color(0xff291a17),
+          );
+          final mark = Paint()..color = const Color(0xfffff4d1);
+          canvas.drawLine(
+            center.translate(0, -r * .29),
+            center.translate(0, r * .08),
+            mark
+              ..strokeWidth = math.max(1.5, r * .12)
+              ..strokeCap = StrokeCap.round,
+          );
+          canvas.drawCircle(
+            center.translate(0, r * .26),
+            math.max(.9, r * .067),
+            mark,
+          );
         } else if (scenery == PlaneStageScenery.canyon) {
           _paintRock(canvas, center, scale.width * .92);
         } else {

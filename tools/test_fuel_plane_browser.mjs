@@ -19,7 +19,9 @@ function mount(){
     if (/^create.*Gradient$/.test(key)) return () => ({addColorStop:(_,color)=>gradients.push(color)});
     return (...args) => { if (key==='fill' || key==='fillRect' || key==='stroke') paints.push([key,key==='stroke'?state.strokeStyle:state.fillStyle,...args]); if (['translate','rotate'].includes(key)) transforms.push([key,...args]); };
   }});
-  const element=()=>({style:{}, attrs:{}, children:[], listeners:{},textContent:'',
+  const element=()=>({style:{}, attrs:{}, children:[], listeners:{},writes:0,_text:'',
+    get textContent(){return this._text;},
+    set textContent(v){this.writes++;this._text=v;},
     setAttribute(k,v){this.attrs[k]=v;}, replaceChildren(...c){this.children=c;},
     addEventListener(k,fn){this.listeners[k]=fn;},
   });
@@ -121,4 +123,20 @@ test('marks host-provided dodge obstacles with a high-contrast outline and text'
   assert.match(t.status.textContent,/لا تكسره النيران/);
   assert.ok(t.paints.some(a=>a[0]==='stroke'&&a[1]==='#ffb654'));
   assert.deepEqual(t.sent,[],'Safari only renders authoritative hazards');
+});
+
+test('announces a readable warning once and then the host draw, not a guest win',()=>{
+  const t=mount(), rock={type:1,x:.50,y:.40,size:.066,dodgeOnly:true};
+  t.game.state(field(3,{objects:[rock]}));
+  assert.equal(t.status.attrs.role,'status');
+  assert.equal(t.status.attrs['aria-atomic'],'true');
+  assert.match(t.status.textContent,/لا تكسره النيران/);
+  assert.ok(t.paints.some(a=>a[0]==='stroke'&&a[1]==='#fff4d1'),'non-color warning mark');
+  const before=t.status.writes;
+  t.game.state(field(3,{objects:[{...rock,y:.41}]}));
+  assert.equal(t.status.writes,before,'unchanged status must not be announced every snapshot');
+  t.game.state(field(3,{mode:0,running:false,gameOver:true,alive:false,remoteAlive:false}));
+  assert.equal(t.status.textContent,'تعادل');
+  assert.equal(t.status.writes,before+1);
+  assert.deepEqual(t.sent,[]);
 });

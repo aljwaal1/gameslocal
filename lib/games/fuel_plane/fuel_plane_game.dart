@@ -469,29 +469,35 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
 
     final hitObjects = <_Obj>[], hitBullets = <_Bullet>[];
     for (final b in bullets) {
+      _Obj? target;
+      var firstImpact = double.infinity;
       for (final o in objects) {
         if (o.type == PlaneObstacleKind.fuel || hitObjects.contains(o)) {
           continue;
         }
         final impact = _bulletHitProgress(b, o);
-        if (impact != null) {
-          hitBullets.add(b);
-          if (o.dodgeOnly)
-            break; // It blocks fire without disappearing or scoring.
-          hitObjects.add(o);
-          _motion.burst(
-            o.previousX + (o.x - o.previousX) * impact,
-            o.previousY + (o.y - o.previousY) * impact,
-          );
-          if (b.remote) {
-            remoteScore += 75;
-          } else {
-            score += 75;
-          }
-          hit = true;
-          break;
+        // A long step may cross more than one object. Resolve the first
+        // contact in world space, not the first item in the spawn list.
+        if (impact != null &&
+            (impact < firstImpact || (impact == firstImpact && o.dodgeOnly))) {
+          target = o;
+          firstImpact = impact;
         }
       }
+      if (target == null) continue;
+      hitBullets.add(b);
+      if (target.dodgeOnly) continue; // Blocks fire without scoring.
+      hitObjects.add(target);
+      _motion.burst(
+        target.previousX + (target.x - target.previousX) * firstImpact,
+        target.previousY + (target.y - target.previousY) * firstImpact,
+      );
+      if (b.remote) {
+        remoteScore += 75;
+      } else {
+        score += 75;
+      }
+      hit = true;
     }
     if (!isNetworkGame && _campaign.gateHealth > 0) {
       for (final bullet in bullets) {
@@ -517,28 +523,38 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
 
     final wasAlive = alive, wasRemoteAlive = remoteAlive;
     for (final o in List<_Obj>.of(objects)) {
-      if (alive &&
-          (planeX - o.x).abs() < o.size * .92 &&
-          (.82 - o.y).abs() < o.size * .92) {
-        if (o.type == PlaneObstacleKind.fuel) {
+      final reach = o.size * .92;
+      if ((.82 - o.y).abs() >= reach) continue;
+      final hostGap = (planeX - o.x).abs();
+      final guestGap = (remoteX - o.x).abs();
+      final hostContact = alive && hostGap < reach;
+      final guestContact = isNetworkGame && remoteAlive && guestGap < reach;
+      if (!hostContact && !guestContact) continue;
+
+      if (o.type == PlaneObstacleKind.fuel) {
+        // A pickup is consumed once. Prefer the closer seat; if centered
+        // between both, help the plane with less fuel (host breaks exact ties).
+        final aligned = (hostGap - guestGap).abs() < 1e-9;
+        final giveHost = hostContact &&
+            (!guestContact ||
+                (aligned ? fuel <= remoteFuel : hostGap < guestGap));
+        if (giveHost) {
           fuel = min(_tank, fuel + (isNetworkGame ? 22 : PlaneCampaign.pickup));
           score += 120;
-          objects.remove(o);
-          refueled = true;
         } else {
+          remoteFuel = min(100, remoteFuel + 22);
+          remoteScore += 120;
+        }
+        objects.remove(o);
+        refueled = true;
+      } else {
+        // Hazards persist and can collide with both seats during the same tick.
+        // Do not award a win by short-circuiting the guest's contact.
+        if (hostContact) {
           fuel = 0;
           alive = false;
         }
-      } else if (isNetworkGame &&
-          remoteAlive &&
-          (remoteX - o.x).abs() < o.size * .92 &&
-          (.82 - o.y).abs() < o.size * .92) {
-        if (o.type == PlaneObstacleKind.fuel) {
-          remoteFuel = min(100, remoteFuel + 22);
-          remoteScore += 120;
-          objects.remove(o);
-          refueled = true;
-        } else {
+        if (guestContact) {
           remoteFuel = 0;
           remoteAlive = false;
         }
@@ -1086,9 +1102,13 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
                         : 'المرحلة: $level',
                     style: dataStyle),
                 if (isNetworkGame && running && objects.any((o) => o.dodgeOnly))
-                  Text('تفادَ العائق البرتقالي',
-                      style:
-                          dataStyle.copyWith(color: const Color(0xffffb654))),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      'تفادَ العائق البرتقالي • لا تكسره النيران',
+                      style: dataStyle.copyWith(color: const Color(0xffffb654)),
+                    ),
+                  ),
                 if (!isNetworkGame)
                   Text('الأرواح: ${_campaign.lives}', style: dataStyle),
                 if (!isNetworkGame && _campaign.gateHealth > 0)

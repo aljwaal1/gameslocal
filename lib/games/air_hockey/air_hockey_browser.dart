@@ -155,6 +155,13 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
   ice.fillStyle = rink;
   ice.fillRect(0,0,W,H);
   const rim = 9, inset = rim/2, radius = W*.065-inset;
+  // Match the native scoring openings: don't paint the rail across a net.
+  ice.save();
+  ice.beginPath();
+  ice.rect(0,0,W,H);
+  ice.rect(W*.31,0,W*.38,rim);
+  ice.rect(W*.31,H-rim,W*.38,rim);
+  ice.clip('evenodd');
   ice.strokeStyle = gradient(ice,0,0,0,H,[[0,HOST],[.5,'#5b749b'],[1,GUEST]]);
   ice.lineWidth = rim;
   ice.beginPath();
@@ -165,6 +172,7 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
   ice.arcTo(inset,inset,W-inset,inset,radius);
   ice.closePath();
   ice.stroke();
+  ice.restore();
 
   for (const [color,edge,inward] of [[HOST,0,1],[GUEST,H,-1]]) {
     ice.lineWidth = 2;

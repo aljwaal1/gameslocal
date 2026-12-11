@@ -18,6 +18,7 @@ class RoadScenePainter extends CustomPainter {
   const RoadScenePainter({
     required this.playerX,
     this.opponentX,
+    this.aimX,
     required this.traffic,
     required this.weather,
     required this.travel,
@@ -26,7 +27,7 @@ class RoadScenePainter extends CustomPainter {
   });
   final double playerX;
   final bool localIsHost;
-  final double? opponentX;
+  final double? opponentX, aimX;
   final List<RoadTrafficVisual> traffic;
   final RoadSceneWeather weather;
   final double travel, steer;
@@ -50,6 +51,22 @@ class RoadScenePainter extends CustomPainter {
       _car(canvas, g, car.x, car.y, _palette[car.lane.abs() % _palette.length]);
     }
     if (dark || wet || weather == RoadSceneWeather.fog) _headlights(canvas, g);
+    final aim = aimX;
+    if (aim != null && (aim - playerX).abs() > .025) {
+      final spot = g
+          .project(aim, RoadSceneGeometry.playerY)
+          .translate(0, math.min(size.width * .088, size.height * .15) * .44);
+      final ring = Rect.fromCenter(center: spot, width: 23, height: 9);
+      canvas.drawOval(ring, Paint()..color = const Color(0xE6111C29));
+      canvas.drawOval(
+          ring,
+          Paint()
+            ..color = const Color(0xFFF4FAFC)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5);
+      canvas.drawCircle(
+          spot, 2, Paint()..color = localIsHost ? _hostPaint : _guestPaint);
+    }
     if (opponentX != null) {
       _car(
         canvas,
@@ -645,6 +662,7 @@ class RoadScenePainter extends CustomPainter {
     if (playerX != old.playerX ||
         localIsHost != old.localIsHost ||
         opponentX != old.opponentX ||
+        aimX != old.aimX ||
         weather != old.weather ||
         travel != old.travel ||
         steer != old.steer ||

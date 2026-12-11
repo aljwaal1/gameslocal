@@ -113,6 +113,26 @@ async function main() {
     assert.equal(steering.action,'road_control');
     assert.ok(Math.abs(steering.x-(.35-.034*1.22))<.002,'steering uses host weather');
     await page.waitForTimeout(70);
+    await page.evaluate(() => {
+      const track=document.getElementById('canvas'), r=track.getBoundingClientRect();
+      for (const type of ['pointerdown','pointerup']) {
+        track.dispatchEvent(new PointerEvent(type,{
+          pointerId:42,pointerType:'touch',isPrimary:true,button:0,
+          clientX:r.left+r.width*.78,clientY:r.top+r.height*.78,bubbles:true,cancelable:true
+        }));
+      }
+    });
+    await page.evaluate(()=>window.renderFrame(performance.now()+150));
+    const confirmedRoof=await sample(page,.35,.771);
+    assert.ok(confirmedRoof[0]>confirmedRoof[2]+30,
+      'guest mesh remains at host-confirmed position while aiming across lanes');
+    const hint=await sample(page,.78,.847);
+    assert.ok(hint[0]>hint[2]+35,'small amber target cue distinguishes input from car position');
+    await state(page,{...road,remoteX:.78,weather:5});
+    await page.evaluate(()=>window.renderFrame(performance.now()+150));
+    const movedRoof=await sample(page,.78,.771);
+    assert.ok(movedRoof[0]>movedRoof[2]+30,'authoritative update moves the guest mesh: '+movedRoof);
+    await page.waitForTimeout(70);
     const beforeCancel = await page.evaluate(()=>{
       const track=document.getElementById('canvas'), r=track.getBoundingClientRect();
       const event=(type,x)=>track.dispatchEvent(new PointerEvent(type,{

@@ -19,7 +19,7 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
     guestCrashed: false, hostCrashed: false, cars: []});
   let current = empty(), previous = current, received = 0, blendInterval = 60;
   let connected = false, started = false, pointer = null, pending = null;
-  let lastSent = -Infinity, flushTimer = null, predicted = null;
+  let lastSent = -Infinity, flushTimer = null, aimTarget = null;
   let replayRequested = false, replayTimer = null;
   let w = 360, h = 480;
   Object.assign(canvas.style,{
@@ -74,7 +74,7 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
     button.type='button'; button.textContent=label;
     Object.assign(button.style,{background:'#285d69',color:'#fff'});
     button.onclick=()=>{
-      if (steerable()) queueAim(clamp((predicted?.x ?? current.guest)+dir*.034*
+      if (steerable()) queueAim(clamp((aimTarget ?? current.guest)+dir*.034*
         (current.weather===4 ? 1.45 : current.weather===5 ? 1.22 : 1),.16,.84));
     };
     pedals.append(button);
@@ -88,7 +88,7 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
     if (id !== null) {
       try { if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id); } catch (_) {}
     }
-    pending = predicted = null;
+    pending = aimTarget = null;
     if (flushTimer !== null) clearTimeout(flushTimer);
     flushTimer = null;
     lastSent = -Infinity;
@@ -117,7 +117,6 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
     const x = pending;
     pending = null;
     lastSent = now;
-    if (predicted?.x === x) predicted.until = now + 200;
     send({action: 'road_control', x});
   }
   function aim(e) {
@@ -130,7 +129,7 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
   }
   function queueAim(x) {
     pending = x;
-    predicted = {x, until: performance.now() + 200};
+    aimTarget = x;
     if (flushTimer === null) flush();
   }
   canvas.addEventListener('pointerdown', (e) => {
@@ -254,7 +253,6 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
     }
     const now = performance.now();
     if (fresh || next.over || !next.running) resetInput();
-    else if (predicted && Math.abs(next.guest - predicted.x) < .00001) predicted = null;
     if (fresh || next.running) resetReplay();
     blendInterval = fresh ? 60 : clamp(now - received, 35, 120);
     previous = fresh || !current.running || !next.running ? next : current;
@@ -533,8 +531,16 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
     for (const c of renderCars) {
       if (c.y >= -.02 && c.y <= 1.25) car(c.x,c.y,travel,paint[c.lane]);
     }
-    const ownX = predicted && now <= predicted.until && steerable() ?
-      predicted.x : lerp(previous.guest,current.guest,t);
+    const ownX = lerp(previous.guest,current.guest,t);
+    if (aimTarget !== null && steerable() && Math.abs(aimTarget-ownX) > .025) {
+      const [x,y] = project(aimTarget,playerY,travel);
+      const dotY = y + Math.min(w*.088,h*.15)*.44;
+      ctx.beginPath();
+      ctx.ellipse(x,dotY,11.5,4.5,0,0,Math.PI*2);
+      ctx.fillStyle = '#111c29e6'; ctx.fill();
+      ctx.strokeStyle = '#f4fafc'; ctx.lineWidth = 1.5; ctx.stroke();
+      circle(x,dotY,2,guestPaint);
+    }
     if ([2,3,5].includes(current.weather)) headlights(ownX,travel);
     car(lerp(previous.host,current.host,t),playerY,travel,hostPaint,true);
     const lean=clamp((ownX-previous.guest)*1.5*(1-t),-.065,.065);

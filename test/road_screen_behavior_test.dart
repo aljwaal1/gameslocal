@@ -180,10 +180,10 @@ void main() {
       expect(identical(tester.state(find.byType(RetroRoadGameScreen)), state),
           isTrue);
       expect(find.textContaining('1250'), findsOneWidget);
-      expect(
-          (tester.widget<CustomPaint>(roadField()).painter as RoadScenePainter)
-              .playerX,
-          closeTo(.3, .001));
+      final painter =
+          tester.widget<CustomPaint>(roadField()).painter as RoadScenePainter;
+      expect(painter.playerX, closeTo(.5, .001));
+      expect(painter.aimX, closeTo(.3, .001));
       final rotatedArea = tester.getRect(roadField());
       await tester.tapAt(rotatedArea.topLeft +
           Offset(rotatedArea.width * .7, rotatedArea.height * .82));
@@ -249,6 +249,36 @@ void main() {
     }
     expect(road.playerX, greaterThan(first));
     expect(road.playerX, lessThanOrEqualTo(.76));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('LAN host and guest cannot jump out of traffic contact',
+      (tester) async {
+    final core = RoadTestCore();
+    addTearDown(core.dispose);
+    await tester
+        .pumpWidget(MaterialApp(home: RetroRoadGameScreen(networkCore: core)));
+    core.receive(x: .28, hostX: .28);
+    await tester.pump();
+    core.mode = LocalNetworkMode.host;
+    final dynamic race = tester.state(find.byType(RetroRoadGameScreen));
+
+    final area = tester.getRect(roadField());
+    await tester
+        .tapAt(area.topLeft + Offset(area.width * .84, area.height * .82));
+    core.receiveSteering('browser-guest', .84);
+    await tester.pump();
+
+    expect(race.playerX, closeTo(.28, .001));
+    expect(race.remoteX, closeTo(.28, .001));
+    race.tick();
+    await tester.pump();
+
+    expect(race.localCrashed, isTrue);
+    expect(race.remoteCrashed, isTrue);
+    expect(race.playerX, closeTo(race.remoteX, .000001));
+    expect(core.sent.last['gameOver'], isTrue);
+    expect(core.sent.last['resultText'], contains('تعادل'));
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -329,7 +359,11 @@ void main() {
       expect(road.running, isTrue);
       core.receiveSteering(sender, .71);
       await tester.pump();
-      expect(road.remoteX, .71);
+      expect(road.remoteX, .5);
+      road.tick();
+      await tester.pump();
+      expect(road.remoteX, greaterThan(.5));
+      expect(road.remoteX, lessThan(.71));
 
       // Use the real collision and final broadcast, rather than forcing
       // the running flag, then simulate a delayed network steering event.
@@ -353,7 +387,10 @@ void main() {
       expect(road.running, isTrue);
       core.receiveSteering(sender, .62);
       await tester.pump();
-      expect(road.remoteX, .62);
+      expect(road.remoteX, .5);
+      road.tick();
+      await tester.pump();
+      expect(road.remoteX, inExclusiveRange(.5, .62));
       await tester.pumpWidget(const SizedBox());
     });
   }

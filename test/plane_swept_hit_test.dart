@@ -62,4 +62,44 @@ void main() {
     expect(painter(tester).motion!.bursts, hasLength(1));
     await unmount(tester);
   });
+  testWidgets('a long tick strikes armor first regardless of spawn order',
+      (tester) async {
+    final core = PlaneTestCore();
+    addTearDown(core.dispose);
+    final settings = AppSettingsController.instance;
+    final sound = settings.soundEnabled;
+    final vibration = settings.vibrationEnabled;
+    settings.soundEnabled = false;
+    settings.vibrationEnabled = false;
+    addTearDown(() {
+      settings.soundEnabled = sound;
+      settings.vibrationEnabled = vibration;
+    });
+    await tester
+        .pumpWidget(MaterialApp(home: FuelPlaneGameScreen(networkCore: core)));
+    core.snapshot({
+      'mode': 1,
+      'distance': 15000,
+      'objects': [
+        {'x': .55, 'y': .50, 'type': 1, 'size': .033},
+        {'x': .55, 'y': .58, 'type': 1, 'size': .033, 'dodgeOnly': true},
+      ],
+      'bullets': [
+        {'x': .55, 'y': .68, 'remote': true},
+      ],
+    });
+    await tester.pump();
+    final dynamic state = tester.state(find.byType(FuelPlaneGameScreen));
+    core.mode = LocalNetworkMode.host;
+    state.fireCooldown = 50;
+    state.remoteFireCooldown = 50;
+    state.lastSimulationMicros = -100000;
+    state.tick();
+    await tester.pump();
+    expect(state.score, 99, reason: 'farther target is shielded by the armor');
+    expect(painter(tester).obstacles.where((o) => o.x == .55), hasLength(2));
+    expect(painter(tester).projectiles, isEmpty);
+    expect(painter(tester).motion!.bursts, isEmpty);
+    await unmount(tester);
+  });
 }

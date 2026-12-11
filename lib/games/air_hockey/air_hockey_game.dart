@@ -15,6 +15,8 @@ const _inkIce = Color(0xFF0B1A2C);
 const _goalLeft = .31;
 const _goalRight = .69;
 const _goalPostDepth = .035;
+// One pixel-space clearance for both axes (puck radius plus the rail lip).
+const _railClearance = .042;
 
 enum _HockeyPace {
   calm(.8, 'هادئة · ٨٠٪'),
@@ -57,7 +59,11 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
   Timer? _goalFlashTimer;
   GameFeedbackCancellation _impactLifetime = GameFeedbackCancellation();
   StreamSubscription<NetworkMessage>? networkSub;
-  int syncTick = 0;
+  static const _stepsPerSecond = 120;
+  static const _stepUnits = Duration.microsecondsPerSecond;
+  static const _maxFrameMicros = 50000;
+  static const _stepsPerSnapshot = 4;
+  int _stepBudget = 0, _snapshotPhase = 0;
   Size fieldSize = const Size(360, 720);
   HockeyBotState botState = HockeyBotState.initial(const Offset(180, 115.2));
   Size botFieldSize = Size.zero;
@@ -115,18 +121,31 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
     final previous = lastMicros;
     lastMicros = now;
     if (previous == null || now <= previous) return;
-    final time = min((now - previous) / 1000000, .034);
-    final dt = isNetworkGame ? time : time * _pace.rate;
-    final steps = max(1, (dt * 120).ceil());
+    // Keep a fractional step across display frames, in integer units to
+    // avoid drift at refresh rates that do not divide the physics frequency.
+    // Bound catch-up after a dropped frame or resumed app to six steps.
+    _stepBudget += min(now - previous, _maxFrameMicros) * _stepsPerSecond;
+    if (_stepBudget < _stepUnits) return;
+    final dt = (isNetworkGame ? 1.0 : _pace.rate) / _stepsPerSecond;
+    final previousPuck = puck, previousVelocity = velocity, previousTop = top;
+    var publish = false;
     _wallCueThisTick = false;
-    for (var step = 0; step < steps; step++) {
-      if (_advanceStep(dt / steps)) return;
+    while (_stepBudget >= _stepUnits) {
+      _stepBudget -= _stepUnits;
+      if (_advanceStep(dt)) return;
+      if (isNetworkGame && ++_snapshotPhase == _stepsPerSnapshot) {
+        _snapshotPhase = 0;
+        publish = true;
+      }
     }
-    setState(() {});
-    if (isNetworkGame && isHost && ++syncTick % 2 == 0) _sendState();
+    if (puck != previousPuck ||
+        velocity != previousVelocity ||
+        top != previousTop) setState(() {});
+    // Coalesce late frames: do not flood a guest with back-to-back snapshots.
+    if (publish) _sendState();
   }
 
-  /// Returns true if the point ended. Substeps bound puck travel to 7.5
+  /// Returns true if the point ended. Fixed steps bound puck travel to 7.5
   /// logical pixels per collision check even in the faster local mode.
   bool _advanceStep(double dt) {
     final advanced = HockeyPhysics.advancePuck(
@@ -156,7 +175,8 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       topVelocity = _normalized((botState.position - oldTop) / dt);
     }
 
-    const radius = .042;
+    const xClearance = _railClearance;
+    final yClearance = fieldSize.width * xClearance / fieldSize.height;
     var wallImpact = 0.0;
     void reflect(Offset inwardNormal) {
       final hit = HockeyPhysics.resolveWallCollision(
@@ -167,9 +187,9 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       wallImpact = max(wallImpact, hit.impactSpeed);
     }
 
-    if (p.dx < radius || p.dx > 1 - radius) {
-      reflect(Offset(p.dx < radius ? 1 : -1, 0));
-      p = Offset(p.dx.clamp(radius, 1 - radius), p.dy);
+    if (p.dx < xClearance || p.dx > 1 - xClearance) {
+      reflect(Offset(p.dx < xClearance ? 1 : -1, 0));
+      p = Offset(p.dx.clamp(xClearance, 1 - xClearance), p.dy);
     }
 
     for (final post in const [
@@ -183,13 +203,13 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       v = hit.velocity;
     }
     final inGoal = p.dx > _goalLeft && p.dx < _goalRight;
-    if (!inGoal && p.dy < radius) {
+    if (!inGoal && p.dy < yClearance) {
       reflect(const Offset(0, 1));
-      p = Offset(p.dx, radius);
+      p = Offset(p.dx, yClearance);
     }
-    if (!inGoal && p.dy > 1 - radius) {
+    if (!inGoal && p.dy > 1 - yClearance) {
       reflect(const Offset(0, -1));
-      p = Offset(p.dx, 1 - radius);
+      p = Offset(p.dx, 1 - yClearance);
     }
     // Position correction alone is silent. If both wall normals are hit in
     // this frame, emit one wall cue for the corner impact.
@@ -362,6 +382,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
   }
 
   void _goal(bool human) {
+    _stepBudget = _snapshotPhase = 0;
     GameFeedback.goal(GameAudioTheme.hockey, _impactLifetime);
     _showGoalFlash(human);
     if (bottomScore >= 5 || topScore >= 5) playing = false;
@@ -404,6 +425,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
       bottomContact = false;
       topContact = false;
       lastMicros = null;
+      _stepBudget = _snapshotPhase = 0;
       pointerSamples.clear();
       pointerLower.clear();
       _resetBot();
@@ -774,6 +796,14 @@ class _HockeyPainter extends CustomPainter {
           colors: bottomIsHost ? _hostView : _hostView.reversed.toList(),
         ).createShader(rect),
     );
+    // Leave both net mouths open; a painted solid rail here would imply the
+    // puck cannot exit where scoring actually occurs.
+    c.save();
+    c.clipPath(Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(rect)
+      ..addRect(Rect.fromLTRB(w * _goalLeft, 0, w * _goalRight, rim))
+      ..addRect(Rect.fromLTRB(w * _goalLeft, h - rim, w * _goalRight, h)));
     c.drawRRect(
       round.deflate(rim / 2),
       Paint()
@@ -786,10 +816,12 @@ class _HockeyPainter extends CustomPainter {
         ).createShader(rect),
     );
 
+    c.restore();
+
     final traces = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
-    final boundary = w * .042;
+    final boundary = w * _railClearance;
     for (final (color, edge, inward) in [
       (topIce, 0.0, 1.0),
       (bottomIce, h, -1.0),

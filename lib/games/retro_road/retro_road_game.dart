@@ -52,6 +52,8 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
   late final GameFlightEngine _motor;
   bool _foreground = true;
   final _steering = RoadSteeringMotion(response: 24);
+  final _guestSteering = RoadSteeringMotion(response: 24);
+  double? _guestAim;
   final _pace = RoadSpeedControl();
   var _cruiseProfile = RoadCruiseProfile.standard;
   final _keyboardPedals = <bool>{};
@@ -198,6 +200,8 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
     timer?.cancel();
     _resetFeedback();
     _steering.reset();
+    _guestSteering.reset();
+    _guestAim = null;
     _pace.reset();
     _resetPedals();
     simulationClock
@@ -292,14 +296,16 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
     for (final car in cars) {
       car.y += travel * car.factor;
     }
-    var soloCollision = false;
-    if (!isNetworkGame) {
-      _steering.step(
+    // Both seats follow the same swept world trajectory on the host.
+    // Network controls specify a target, never a collision coordinate.
+    bool advance(RoadSteeringMotion carSteering) {
+      var collision = false;
+      carSteering.step(
         step * ArcadeTiming.referenceSeconds,
         grip: 1 / weather.steering,
         onSegment: (x0, x1, t0, t1) {
-          if (soloCollision) return;
-          soloCollision = cars.any((car) {
+          if (collision) return;
+          collision = cars.any((car) {
             final movement = travel * car.factor;
             return roadContactDuring(
               previousPlayerX: x0,
@@ -311,8 +317,13 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
           });
         },
       );
-      playerX = _steering.position;
+      return collision;
     }
+
+    final ownCollision = advance(_steering);
+    playerX = _steering.position;
+    final guestCollision = isNetworkGame && advance(_guestSteering);
+    if (isNetworkGame) remoteX = _guestSteering.position;
     final before = cars.length;
     cars.removeWhere((c) => c.y > 1.15);
     final removed = before - cars.length;
@@ -331,11 +342,11 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
     }
 
     if (isNetworkGame) {
-      if (!localCrashed && hasCrashAt(playerX)) {
+      if (!localCrashed && ownCollision) {
         localCrashed = true;
         event = 4;
       }
-      if (!remoteCrashed && hasCrashAt(remoteX)) {
+      if (!remoteCrashed && guestCollision) {
         remoteCrashed = true;
         event = 4;
       }
@@ -348,7 +359,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
             ? 'تعادل — اصطدمتما معًا'
             : (localCrashed ? 'فاز اللاعب الآخر' : 'فزت بالسباق');
       }
-    } else if (soloCollision) {
+    } else if (ownCollision) {
       running = false;
       gameOver = true;
       best = max(best, score);
@@ -422,7 +433,8 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
 
   void move(double dir) {
     if (!_canSteer) return;
-    final base = isNetworkGame ? playerX : _steering.target;
+    final base =
+        !isNetworkGame || isHost ? _steering.target : (_guestAim ?? playerX);
     _steerTo(base + dir * (isNetworkGame ? .034 : .111) * weather.steering);
   }
 
@@ -433,21 +445,16 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
 
   void _steerTo(double target) {
     if (!target.isFinite) return;
-    if (!isNetworkGame) {
+    if (!isNetworkGame || isHost) {
       _steering.aimAt(target);
       return;
     }
-    setState(() => playerX = target.clamp(.16, .84));
-    _sendRoadControl();
-  }
-
-  void _sendRoadControl() {
-    if (isNetworkGame && !isHost) {
-      widget.networkCore?.sendMove(<String, dynamic>{
-        'action': 'road_control',
-        'x': playerX,
-      }, senderId: localPlayerId);
-    }
+    final x = target.clamp(.16, .84);
+    setState(() => _guestAim = x);
+    widget.networkCore?.sendMove(<String, dynamic>{
+      'action': 'road_control',
+      'x': x,
+    }, senderId: localPlayerId);
   }
 
   void _sendState(String action) {
@@ -491,10 +498,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       // Late controls must not alter the final pose or pre-start state.
       if (!running || gameOver || localCrashed || remoteCrashed) return;
       final x = _finiteRoadNumber(m.payload['x']);
-      if (x != null) {
-        remoteX = x.clamp(.16, .84);
-        setState(() {});
-      }
+      if (x != null) _guestSteering.aimAt(x);
       return;
     }
     if ((action == 'road_state' || action == 'road_start') && !isHost) {
@@ -540,6 +544,8 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
           .16,
           .84,
         );
+        _steering.reset(playerX);
+        _guestSteering.reset(remoteX);
         score = (m.payload['score'] as num?)?.toInt() ?? score;
         distance = (m.payload['distance'] as num?)?.toInt() ?? distance;
         day = (m.payload['day'] as num?)?.toInt() ?? day;
@@ -549,6 +555,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
         weather = _Weather.values[wi.clamp(0, _Weather.values.length - 1)];
         running = m.payload['running'] == true;
         gameOver = m.payload['gameOver'] == true;
+        if (newRace || !running || gameOver) _guestAim = null;
         localCrashed = m.payload['remoteCrashed'] == true;
         remoteCrashed = m.payload['localCrashed'] == true;
         final hostText = (m.payload['resultText'] ?? '').toString();
@@ -722,9 +729,14 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
                                     weather:
                                         RoadSceneWeather.values[weather.index],
                                     travel: distance + tickCarry,
-                                    steer: isNetworkGame
-                                        ? (playerX - settlingX) * 1.5
-                                        : _steering.lean,
+                                    steer: !isNetworkGame || isHost
+                                        ? _steering.lean
+                                        : (playerX - settlingX) * 1.5,
+                                    aimX: running && isNetworkGame
+                                        ? (isHost
+                                            ? _steering.target
+                                            : _guestAim)
+                                        : null,
                                   ),
                                 ),
                               ),
