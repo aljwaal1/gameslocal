@@ -45,8 +45,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-o
 .pill{flex:1;border:1px solid var(--line);background:#111a2d;border-radius:12px;padding:6px;text-align:center}
 .pill.active{background:#27334d;box-shadow:inset 0 0 0 1px currentColor}
 .badge{display:block;color:var(--o);text-align:center;font-size:.82rem;font-weight:700;margin:0 0 7px}
+.game-top{display:flex;align-items:center;justify-content:space-between;gap:6px}.game-top .status{margin:0;text-align:start}
 .status{text-align:center;font-weight:900;font-size:1rem;min-height:1.5em;margin-bottom:7px}
 #reset{margin-top:9px}
+@media (orientation:portrait) and (max-height:620px){#game{gap:6px}.board-wrap{width:min(calc(100vh - 278px),100%,410px);width:min(calc(100dvh - 278px),100%,410px)}}
 @media (orientation:landscape) and (max-height:500px){
 #game{width:min(96vw,670px);grid-template-columns:minmax(125px,1fr) auto;align-items:center}
 .board-wrap{width:min(62vh,50vw);width:min(62dvh,50vw);font-size:2rem}
@@ -58,14 +60,14 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-o
 <section id="join" class="card"><h1>إكس أو</h1><input id="name" placeholder="اسم اللاعب" aria-label="اسم اللاعب"><button id="joinBtn">دخول اللعبة</button>$browserGuestAudioControl
 </section>
 <section id="game" class="hidden">
-  <div class="card"><div id="status" class="status" role="status">بانتظار بدء اللعبة...</div><span id="identity" class="badge">أنت O • اللعب عبر الشبكة</span><div class="score"><div class="pill" data-mark="X">X<br><b id="xScore">0</b></div><div class="pill">تعادل<br><b id="draws">0</b></div><div class="pill" data-mark="O">O<br><b id="oScore">0</b></div></div></div>
+  <div class="card"><div class="game-top"><div id="status" class="status" role="status">بانتظار بدء اللعبة...</div><div id="soundDock"></div></div><span id="identity" class="badge">أنت O • اللعب عبر الشبكة</span><div class="score"><div class="pill" data-mark="X">X<br><b id="xScore">0</b></div><div class="pill">تعادل<br><b id="draws">0</b></div><div class="pill" data-mark="O">O<br><b id="oScore">0</b></div></div></div>
   <div class="card board-frame"><div class="board-wrap"><div id="board" class="board" aria-label="لوحة إكس أو"></div><svg class="win-line" viewBox="0 0 100 100" aria-hidden="true" hidden><line/></svg></div><button id="reset" disabled>جولة جديدة</button></div>
 </section>
 <script>$browserGuestAudioScript</script>
 <script>
 let ws,id,state={},prevFinished=false;const board=document.getElementById('board');function tone(f=680,d=.07,g=.055,t='sine'){window.gamesLocalAudio.tone(f,d,g,t);}function sfx(k){if(k==='win'){tone(740,.08,.06);setTimeout(()=>tone(980,.13,.07),70)}else if(k==='move')tone(620,.055,.045,'triangle');else tone(440,.04,.03)}
 for(let i=0;i<9;i++){const b=document.createElement('button');b.className='cell';b.dataset.i=i;b.disabled=true;b.onclick=()=>{if(ws&&state.turnId===id&&!state.finished&&!b.textContent){sfx('move');ws.send(JSON.stringify({type:'move',index:i}));}};board.appendChild(b);}
-document.getElementById('joinBtn').onclick=()=>{const name=document.getElementById('name').value.trim();if(!name)return;window.gamesLocalAudio.joinGesture();ws=new WebSocket(`ws://\${location.host}\${location.pathname}ws`);ws.onopen=()=>ws.send(JSON.stringify({type:'join',name}));ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='joined'){id=m.id;window.gamesLocalAudio.place(document.querySelector('#game .card'));document.getElementById('join').classList.add('hidden');document.getElementById('game').classList.remove('hidden');}else if(m.type==='state'){state=m;draw();}};};
+document.getElementById('joinBtn').onclick=()=>{const name=document.getElementById('name').value.trim();if(!name)return;window.gamesLocalAudio.joinGesture();ws=new WebSocket(`ws://\${location.host}\${location.pathname}ws`);ws.onopen=()=>ws.send(JSON.stringify({type:'join',name}));ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='joined'){id=m.id;window.gamesLocalAudio.place(document.getElementById('soundDock'));document.getElementById('join').classList.add('hidden');document.getElementById('game').classList.remove('hidden');}else if(m.type==='state'){state=m;draw();}};};
 document.getElementById('reset').onclick=()=>{if(ws&&state.canReset)ws.send(JSON.stringify({type:'reset'}));};
 const lines=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
 function draw(){
