@@ -11,7 +11,7 @@ import 'package:gameslocal/games/fuel_plane/fuel_plane_game.dart';
 import 'plane_screen_behavior_test.dart' show PlaneTestCore, scene;
 
 void main() {
-  testWidgets('live screen renders aircraft and low fuel together',
+  testWidgets('live guest screen renders both seat colors and low fuel',
       (tester) async {
     AppSettingsController.instance.soundEnabled = false;
     AppSettingsController.instance.vibrationEnabled = false;
@@ -83,12 +83,21 @@ void main() {
         final pixels =
             (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
         final field = tester.getRect(scene);
-        final center =
-            field.topLeft + Offset(field.width * .36, field.height * .82);
         final width = size.width.toInt();
-        final index = (center.dy.round() * width + center.dx.round()) * 4;
-        expect(pixels.getUint8(index + 2) - pixels.getUint8(index),
-            greaterThan(50));
+        int redMinusBlueAt(double x) {
+          final center =
+              field.topLeft + Offset(field.width * x, field.height * .82);
+          final index = (center.dy.round() * width + center.dx.round()) * 4;
+          return pixels.getUint8(index) - pixels.getUint8(index + 2);
+        }
+
+        // The received frame is viewed by the client. Seats, not the local/
+        // remote drawing order, determine the color.
+        expect(redMinusBlueAt(.36), greaterThan(50),
+            reason: 'the guest aircraft is amber on its own screen at $size');
+        expect(redMinusBlueAt(.72), lessThan(-50),
+            reason:
+                'the host aircraft stays blue on the guest screen at $size');
         if (capture) {
           final bytes =
               (await image.toByteData(format: ui.ImageByteFormat.png))!;

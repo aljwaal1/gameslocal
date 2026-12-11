@@ -63,14 +63,20 @@ void main() {
           final rgba =
               (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
           final area = tester.getRect(roadField());
-          final player =
-              area.topLeft + Offset(area.width * .5, area.height * .82);
-          final index =
-              (player.dy.floor() * size.width.toInt() + player.dx.floor()) * 4;
-          expect(
-              rgba.getUint8(index + 2) - rgba.getUint8(index), greaterThan(90),
-              reason:
-                  'local car rendered at actual collision center in ${weatherNames[weather]} at $size');
+          int redMinusBlueAt(double x) {
+            final player =
+                area.topLeft + Offset(area.width * x, area.height * .82);
+            final index =
+                (player.dy.floor() * size.width.toInt() + player.dx.floor()) *
+                    4;
+            return rgba.getUint8(index) - rgba.getUint8(index + 2);
+          }
+
+          final viewport = '${weatherNames[weather]} at $size';
+          expect(redMinusBlueAt(.5), greaterThan(90),
+              reason: 'orange guest car at its collision center in $viewport');
+          expect(redMinusBlueAt(.72), lessThan(-90),
+              reason: 'blue host car at its collision center in $viewport');
           if (const bool.fromEnvironment('ROAD_CAPTURE')) {
             final bytes =
                 await image.toByteData(format: ui.ImageByteFormat.png);
