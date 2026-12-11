@@ -11,9 +11,11 @@ import 'plane_scene_motion.dart';
 enum PlaneObstacleKind { fuel, ship, enemy, crossing }
 
 class PlaneObstacle {
-  const PlaneObstacle(this.x, this.y, this.size, this.kind, {this.heading = 1});
+  const PlaneObstacle(this.x, this.y, this.size, this.kind,
+      {this.heading = 1, this.dodgeOnly = false});
   final double x, y, size;
   final int heading;
+  final bool dodgeOnly;
   final PlaneObstacleKind kind;
 }
 
@@ -334,7 +336,28 @@ class PlaneScenePainter extends CustomPainter {
       case PlaneObstacleKind.ship:
         // Both skins depict the same authoritative hazard. Keep its wire ID,
         // collision center and rules unchanged across campaigns and peers.
-        if (scenery == PlaneStageScenery.canyon) {
+        if (obstacle.dodgeOnly) {
+          _paintRock(canvas, center, scale.width * .92);
+          final r = scale.width * .59;
+          final outline = Path()
+            ..moveTo(center.dx, center.dy - r)
+            ..lineTo(center.dx + r, center.dy)
+            ..lineTo(center.dx, center.dy + r)
+            ..lineTo(center.dx - r, center.dy)
+            ..close();
+          canvas.drawPath(
+              outline,
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 4
+                ..color = const Color(0xff392017));
+          canvas.drawPath(
+              outline,
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2
+                ..color = const Color(0xffffb654));
+        } else if (scenery == PlaneStageScenery.canyon) {
           _paintRock(canvas, center, scale.width * .92);
         } else {
           _paintShip(canvas, center, scale.width * .78);

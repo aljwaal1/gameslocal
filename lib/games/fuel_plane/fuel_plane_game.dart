@@ -27,6 +27,7 @@ class _Obj {
     required this.y,
     required this.type,
     this.velocityX = 0,
+    this.dodgeOnly = false,
     required this.size,
   });
   double x, y;
@@ -34,6 +35,7 @@ class _Obj {
   final PlaneObstacleKind type;
   final double size;
   final double velocityX;
+  final bool dodgeOnly;
 }
 
 class _Bullet {
@@ -70,6 +72,18 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
   double? _gestureStartY;
   bool _boost = false, _awaitingContinue = false;
   int _fuelCheckpoint = 105, _crossingCheckpoint = 85;
+  int _dodgeCheckpoint = 120, _dodgeWave = 0;
+
+  // Ordered, bounded formations. Even the paired waves leave a corridor
+  // wider than a plane. There is no homing or player-position targeting.
+  static const _dodgePatterns = <List<double>>[
+    [.5],
+    [.26, .74],
+    [.34],
+    [.66],
+    [.24, .56],
+    [.44, .76],
+  ];
   double _gateY = -.08;
   double get _tank => isNetworkGame ? 100 : PlaneCampaign.tank;
   bool get _boosting => !isNetworkGame && _boost;
@@ -256,6 +270,8 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
       remoteX = .5;
       _campaign = PlaneCampaign();
       _resetCheckpoint();
+      _dodgeCheckpoint = 120;
+      _dodgeWave = 0;
       _awaitingContinue = false;
       fuel = _tank;
       remoteFuel = 100;
@@ -342,11 +358,17 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
     level = isNetworkGame ? 1 + distance ~/ 1500 : _campaign.stage;
     speed = min(.018, .0065 + level * .0009);
 
+    // In a two-player room, overlapping automatic fire should complement
+    // steering, not replace it. Keep the solo cadence exactly as before.
+    final shotInterval = (isNetworkGame
+            ? 19 - min(4, level ~/ 2)
+            : max(7, 14 - min(5, level ~/ 2)))
+        .toInt();
     if (alive) {
       if (fireCooldown <= 0) {
         bullets.add(_Bullet(planeX, .745));
         _motion.fire();
-        fireCooldown = max(7, 14 - min(5, level ~/ 2));
+        fireCooldown = shotInterval;
         fired = true;
       } else {
         fireCooldown -= wholeTicks;
@@ -356,7 +378,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
       if (remoteFireCooldown <= 0) {
         bullets.add(_Bullet(remoteX, .745, remote: true));
         _motion.fire(remote: true);
-        remoteFireCooldown = max(7, 14 - min(5, level ~/ 2));
+        remoteFireCooldown = shotInterval;
       } else {
         remoteFireCooldown -= wholeTicks;
       }
@@ -394,6 +416,21 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
           _crossingCheckpoint += 105;
         }
       }
+    }
+
+    if (isNetworkGame && distance >= _dodgeCheckpoint) {
+      final lanePattern = _dodgePatterns[_dodgeWave % _dodgePatterns.length];
+      for (final x in lanePattern) {
+        objects.add(_Obj(
+          x: x,
+          y: -.08,
+          type: PlaneObstacleKind.ship,
+          size: .066,
+          dodgeOnly: true,
+        ));
+      }
+      _dodgeWave++;
+      _dodgeCheckpoint = distance + 148 - min(48, (level - 1) * 8);
     }
 
     final spawn = .018 + min(.018, level * .002);
@@ -438,8 +475,10 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
         }
         final impact = _bulletHitProgress(b, o);
         if (impact != null) {
-          hitObjects.add(o);
           hitBullets.add(b);
+          if (o.dodgeOnly)
+            break; // It blocks fire without disappearing or scoring.
+          hitObjects.add(o);
           _motion.burst(
             o.previousX + (o.x - o.previousX) * impact,
             o.previousY + (o.y - o.previousY) * impact,
@@ -611,6 +650,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
               'y': o.y,
               'type': o.type.index,
               'size': o.size,
+              if (o.dodgeOnly) 'dodgeOnly': true,
               if (o.type == PlaneObstacleKind.crossing)
                 'heading': o.velocityX > 0 ? 1 : -1,
             },
@@ -710,6 +750,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
                             )],
                     size: (e['size'] as num).toDouble(),
                     velocityX: e['heading'] == 1 ? 1 : -1,
+                    dodgeOnly: e['dodgeOnly'] == true && e['type'] == 1,
                   ),
                 ),
           );
@@ -1044,6 +1085,10 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
                         ? 'المرحلة $level · ${PlaneStageScenery.forStage(level).label}'
                         : 'المرحلة: $level',
                     style: dataStyle),
+                if (isNetworkGame && running && objects.any((o) => o.dodgeOnly))
+                  Text('تفادَ العائق البرتقالي',
+                      style:
+                          dataStyle.copyWith(color: const Color(0xffffb654))),
                 if (!isNetworkGame)
                   Text('الأرواح: ${_campaign.lives}', style: dataStyle),
                 if (!isNetworkGame && _campaign.gateHealth > 0)
@@ -1199,6 +1244,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
                               object.size,
                               object.type,
                               heading: object.velocityX > 0 ? 1 : -1,
+                              dodgeOnly: object.dodgeOnly,
                             ),
                         ],
                         projectiles: [

@@ -227,7 +227,7 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
     else if (requested) status.textContent = 'أُرسل طلب بدء الجولة';
     else if (s && s.gameOver) status.textContent = result(s);
     else if (s && s.running) status.textContent = !s.guestAlive ? 'تحطمت طائرتك • شاهد بقية المهمة' :
-      low ? 'وقود حرج • التقط عبوة الوقود الخضراء' : 'اسحب يمينًا ويسارًا • إطلاق النار تلقائي';
+      low ? 'وقود حرج • التقط عبوة الوقود الخضراء' : s.objects.some(o=>o.type===1 && o.dodgeOnly===true) ? 'تفادَ العائق البرتقالي • لا تكسره النيران' : 'اسحب يمينًا ويسارًا • إطلاق النار تلقائي';
     else status.textContent = 'جاهز للطيران مع المضيف';
   }
 
@@ -416,7 +416,7 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
       roundRect(-7,-16,14,6,2,'#145943');roundRect(-4,-14,8,3,1,'#b8f9c8');
       ctx.beginPath();ctx.moveTo(0,-6);ctx.bezierCurveTo(-3,-1,-6,1,-5,5);
       ctx.bezierCurveTo(-4,9,4,9,5,5);ctx.bezierCurveTo(6,1,3,-1,0,-6);ctx.closePath();fill('#145943');
-    } else if (stage===1) {
+    } else if (stage===1 || o.dodgeOnly===true) {
       ctx.scale(scale*.92,scale*.92);ellipse(1,6,17,13,'#1e151988');
       polygon([[-15,2],[-11,-10],[-3,-16],[10,-13],[17,-6],[15,9],[8,15],[-8,14]],
         gradient(-14,-13,14,13,['#c7b5a4','#897f76','#493d3d']));
@@ -432,6 +432,14 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
       ellipse(0,12,4,4,'#647f90');stroke(0,12,0,20,'#e4eeee',2);
     }
     ctx.restore();
+    if (o.type===1 && o.dodgeOnly===true) {
+      const r=span*.59;
+      for (const [color, width] of [['#392017',4],['#ffb654',2]]) {
+        ctx.beginPath();ctx.moveTo(x,y-r);ctx.lineTo(x+r,y);ctx.lineTo(x,y+r);
+        ctx.lineTo(x-r,y);ctx.closePath();ctx.strokeStyle=color;ctx.lineWidth=width;
+        ctx.stroke();
+      }
+    }
   }
   function draw() {
     const s=snapshot, stage=s ? (s.level-1)%scenery.length : 0;

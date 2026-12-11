@@ -17,7 +17,7 @@ function mount(){
   const ctx = new Proxy({}, {get(state,key){
     if (key in state) return state[key];
     if (/^create.*Gradient$/.test(key)) return () => ({addColorStop:(_,color)=>gradients.push(color)});
-    return (...args) => { if (key==='fill' || key==='fillRect' || key==='stroke') paints.push([key,state.fillStyle,...args]); if (['translate','rotate'].includes(key)) transforms.push([key,...args]); };
+    return (...args) => { if (key==='fill' || key==='fillRect' || key==='stroke') paints.push([key,key==='stroke'?state.strokeStyle:state.fillStyle,...args]); if (['translate','rotate'].includes(key)) transforms.push([key,...args]); };
   }});
   const element=()=>({style:{}, attrs:{}, children:[], listeners:{},textContent:'',
     setAttribute(k,v){this.attrs[k]=v;}, replaceChildren(...c){this.children=c;},
@@ -30,7 +30,7 @@ function mount(){
   vm.runInNewContext(js,{window,document,performance:{now:()=>now},setTimeout,clearTimeout,setInterval,clearInterval});
   const game=window.mountArcade({canvas,hud,controls,status,send:p=>sent.push(p),tone(){}});
   game.connection(true,true);
-  return {game,canvas,hud,controls,paints,gradients,sent,transforms,setNow(t){now=t;}};
+  return {game,canvas,hud,controls,status,paints,gradients,sent,transforms,setNow(t){now=t;}};
 }
 
 test('uses authoritative stage for all five native scenery palettes and repeats at stage 6',()=>{
@@ -110,4 +110,15 @@ test('immediately paints guest steering and retains it during a stale host echo'
   assert.equal(x(),260,'host state wins again after the bounded prediction window');
   t.game.state({...host,remoteX:.8});
   assert.equal(x(),320);
+});
+
+test('marks host-provided dodge obstacles with a high-contrast outline and text',()=>{
+  const t=mount(), rock={type:1,x:.50,y:.40,size:.066};
+  t.paints.length=0;t.game.state(field(3,{objects:[rock]}));
+  assert.doesNotMatch(t.status.textContent,/العائق البرتقالي/);
+  assert.ok(!t.paints.some(a=>a[0]==='stroke'&&a[1]==='#ffb654'));
+  t.paints.length=0;t.game.state(field(3,{objects:[{...rock,dodgeOnly:true}]}));
+  assert.match(t.status.textContent,/لا تكسره النيران/);
+  assert.ok(t.paints.some(a=>a[0]==='stroke'&&a[1]==='#ffb654'));
+  assert.deepEqual(t.sent,[],'Safari only renders authoritative hazards');
 });
