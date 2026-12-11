@@ -7,6 +7,7 @@ import '../../core/app_settings.dart';
 import '../../core/audio_feedback.dart';
 import '../../core/network/local_network_core.dart';
 import '../../core/network/network_message.dart';
+import '../../design/browser_art.dart';
 import 'domino_four_player_game.dart';
 import 'domino_starting_player.dart';
 import 'domino_tile_view.dart';
@@ -29,6 +30,7 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
   bool _networkRoundReady = false;
   late final bool _browserMatch;
   int _browserRevision = 0;
+  late int _lastTableColor;
   bool? _roundHostWinner;
   int _roundPoints = 0;
   bool _roundBlocked = false;
@@ -73,7 +75,11 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
     networkSubscription =
         widget.networkCore?.messages.listen(_handleNetworkMessage);
     _browserMatch = isHost && widget.networkCore!.hasLocalBrowserGuest;
-    if (_browserMatch) _networkRoundReady = true;
+    if (_browserMatch) {
+      _networkRoundReady = true;
+      _lastTableColor = settings.tableColorIndex;
+      settings.addListener(_refreshTableArt);
+    }
     if (!isNetworkGame || isHost) startRound(resetScore: true);
     if (_browserMatch) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -89,8 +95,15 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
     }
   }
 
+  void _refreshTableArt() {
+    if (_lastTableColor == settings.tableColorIndex) return;
+    _lastTableColor = settings.tableColorIndex;
+    _publishBrowserState(advance: false);
+  }
+
   @override
   void dispose() {
+    if (_browserMatch) settings.removeListener(_refreshTableArt);
     _botTimer?.cancel();
     _networkStartupTimer?.cancel();
     networkSubscription?.cancel();
@@ -180,6 +193,7 @@ class _DominoGameScreenState extends State<DominoGameScreen> {
     final guestCanPlay = bot.any(canPlay);
     widget.networkCore!.publishLocalBrowserState(<String, dynamic>{
       'action': 'browser_domino_state',
+      'felt': feltColors().map(browserRgb).toList(growable: false),
       'revision': _browserRevision,
       'round': roundNumber,
       'board': board.map((tile) => [tile.left, tile.right]).toList(),

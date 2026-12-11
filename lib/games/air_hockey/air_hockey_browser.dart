@@ -3,7 +3,7 @@ const String airHockeyBrowserScript = r'''
 'use strict';
 window.mountArcade = function ({canvas, hud, controls, send, tone}) {
   const W = 640, H = 920;
-  const HOME = '#42f3d4', AWAY = '#ff81ba', INK = '#0b1a2c';
+  const HOST = '#42f3d4', GUEST = '#ff81ba', INK = '#0b1a2c';
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const startPose = () => ({guest:[.5,.84],host:[.5,.16],puck:[.5,.5]});
   let target = startPose(), displayed = startPose();
@@ -30,7 +30,7 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
     display:'grid', gridTemplateColumns:'1fr 1fr', gap:'8px', width:'100%',
     maxWidth:'460px', marginInline:'auto'
   });
-  for (const [card, color] of [[ownCard, HOME], [awayCard, AWAY]]) {
+  for (const [card, color] of [[ownCard, GUEST], [awayCard, HOST]]) {
     Object.assign(card.style, {
       border:'1px solid ' + color + '96', borderRadius:'12px', color,
       background:color + '16', display:'flex', alignItems:'center',
@@ -41,7 +41,7 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
     dot.setAttribute('aria-hidden','true');
     Object.assign(dot.style, {width:'9px',height:'9px',borderRadius:'100%',background:color});
     const label = document.createElement('span');
-    label.textContent = card === ownCard ? 'أنت' : 'الخصم';
+    label.textContent = card === ownCard ? 'أنت' : 'المضيف';
     label.style.flex = '1';
     const score = document.createElement('strong');
     Object.assign(score.style,{fontSize:'22px',fontWeight:'900'});
@@ -144,12 +144,12 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
   // Same rail, crease and net geometry as _HockeyPainter. Canvas units are
   // scaled so the native 1px markings remain understated on compact phones.
   const rink = gradient(ice,0,0,0,H,[
-    [0,'#3c2040'],[.18,'#17263c'],[.5,'#18334e'],[.82,'#162d48'],[1,'#094443']
+    [0,'#094443'],[.18,'#162d48'],[.5,'#18334e'],[.82,'#17263c'],[1,'#3c2040']
   ]);
   ice.fillStyle = rink;
   ice.fillRect(0,0,W,H);
   const rim = 9, inset = rim/2, radius = W*.065-inset;
-  ice.strokeStyle = gradient(ice,0,0,0,H,[[0,AWAY],[.5,'#5b749b'],[1,HOME]]);
+  ice.strokeStyle = gradient(ice,0,0,0,H,[[0,HOST],[.5,'#5b749b'],[1,GUEST]]);
   ice.lineWidth = rim;
   ice.beginPath();
   ice.moveTo(inset+radius,inset);
@@ -160,7 +160,7 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
   ice.closePath();
   ice.stroke();
 
-  for (const [color,edge,inward] of [[AWAY,0,1],[HOME,H,-1]]) {
+  for (const [color,edge,inward] of [[HOST,0,1],[GUEST,H,-1]]) {
     ice.lineWidth = 2;
     ice.strokeStyle = color + '30';
     line(ice,W*.042,edge+inward*H*.115,W*.958,edge+inward*H*.115);
@@ -175,7 +175,7 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
   line(ice,rim,H/2,W-rim,H/2);
   circle(ice,W/2,H/2,W*.15); ice.stroke();
   circle(ice,W/2,H/2,W*.011); ice.fillStyle = '#b6d5e1'; ice.fill();
-  for (const [color,edge,inward] of [[AWAY,0,1],[HOME,H,-1]]) {
+  for (const [color,edge,inward] of [[HOST,0,1],[GUEST,H,-1]]) {
     const left = W*.31, right = W*.69;
     const post = edge+inward*H*.035, far = post+(post-edge)*.45;
     ice.fillStyle = color + '23';
@@ -253,15 +253,15 @@ window.mountArcade = function ({canvas, hud, controls, send, tone}) {
     }
     ctx.drawImage(surface,0,0);
     trail();
-    disc(displayed.host,W*.065,AWAY,true);
-    disc(displayed.guest,W*.065,HOME,true);
+    disc(displayed.host,W*.065,HOST,true);
+    disc(displayed.guest,W*.065,GUEST,true);
     disc(displayed.puck,W*.035,'#f7f9ed',false);
     if (goalUntil > stamp) {
       const time = clamp((goalUntil-stamp)/530,0,1);
       ctx.save();
       ctx.globalAlpha = Math.min(1,time*4);
       ctx.fillStyle = '#0b1a2cf0';
-      ctx.strokeStyle = goalOwn ? HOME : AWAY;
+      ctx.strokeStyle = goalOwn ? GUEST : HOST;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(W/2-119,H/2-39);

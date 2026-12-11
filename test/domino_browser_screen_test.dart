@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gameslocal/core/app_settings.dart';
 import 'package:gameslocal/core/network/local_network_core.dart';
 import 'package:gameslocal/core/network/network_message.dart';
 import 'package:gameslocal/games/domino/domino_game.dart';
@@ -79,6 +80,33 @@ Future<dynamic> _mount(
 }
 
 void main() {
+  testWidgets('Safari follows all four native felt palettes without a redeal',
+      (tester) async {
+    final settings = AppSettingsController.instance;
+    final original = settings.tableColorIndex;
+    addTearDown(() => settings.setTableColorIndex(original));
+    settings.setTableColorIndex(0);
+    final connection = _BrowserConnection();
+    await _mount(tester, connection);
+    final initialRack = connection.snapshots.last['rack'];
+    const colors = [
+      ['#004d3a', '#08745a'],
+      ['#4f2f17', '#79502a'],
+      ['#083a66', '#0d6fa6'],
+      ['#202733', '#3a4655'],
+    ];
+    for (var i = 0; i < colors.length; i++) {
+      settings.setTableColorIndex(i);
+      await tester.pump();
+      final view = connection.snapshots.last;
+      expect(view['felt'], colors[i]);
+      expect(view['rack'], initialRack);
+      expect(view.keys, isNot(contains('hostHand')));
+      expect(view.keys, isNot(contains('roundSeed')));
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'Safari receives a private deal and keeps authoritative play and reset',
     (tester) async {
@@ -89,6 +117,7 @@ void main() {
         initial.keys,
         unorderedEquals([
           'action',
+          'felt',
           'revision',
           'round',
           'board',

@@ -3,8 +3,9 @@ const fs=require('fs'); const assert=require('assert/strict'); const {chromium,w
 const dir=process.cwd();
 const jsFrom=(p)=>fs.readFileSync(dir+'/'+p,'utf8');
 const template=jsFrom('lib/core/network/arcade_browser_page.dart').split("=> '''")[1].split("''';")[0];
-const engine=process.argv[2]==='webkit'?webkit:chromium;
-const script=jsFrom('lib/games/fuel_plane/fuel_plane_browser.dart').match(/r'''([\s\S]*?)''';/)[1];
+const engine=process.argv[2]==='chromium'?chromium:webkit;
+const art=jsFrom('lib/games/fuel_plane/plane_aircraft_art.dart').split("r'''")[1].split("'''")[0];
+const script='const planeVector = '+art+';\n'+jsFrom('lib/games/fuel_plane/fuel_plane_browser.dart').match(/r'''([\s\S]*?)''';/)[1];
 const fixture={action:'plane_state',running:true,level:2,alive:true,remoteAlive:true,fuel:64,remoteFuel:48,score:913,remoteScore:613,planeX:.36,remoteX:.54,distance:1520,objects:[{type:0,x:.68,y:.37,size:.066},{type:1,x:.69,y:.26,size:.066},{type:2,x:.50,y:.1,size:.066}],bullets:[{x:.36,y:.57,remote:false},{x:.54,y:.57,remote:true}]};
 (async()=>{const browser=await engine.launch(engine===chromium?{...(process.env.BROWSER_PATH ? {executablePath:process.env.BROWSER_PATH}:{}),args:['--no-sandbox','--disable-dev-shm-usage']}:{});
   for(const [w,h] of [[320,568],[393,730],[844,390]]){

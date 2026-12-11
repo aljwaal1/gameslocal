@@ -22,8 +22,10 @@ class RoadScenePainter extends CustomPainter {
     required this.weather,
     required this.travel,
     this.steer = 0,
+    this.localIsHost = true,
   });
   final double playerX;
+  final bool localIsHost;
   final double? opponentX;
   final List<RoadTrafficVisual> traffic;
   final RoadSceneWeather weather;
@@ -54,7 +56,7 @@ class RoadScenePainter extends CustomPainter {
         g,
         opponentX!,
         RoadSceneGeometry.playerY,
-        const Color(0xFFFFA45D),
+        localIsHost ? _guestPaint : _hostPaint,
         remote: true,
       );
     }
@@ -63,12 +65,15 @@ class RoadScenePainter extends CustomPainter {
       g,
       playerX,
       RoadSceneGeometry.playerY,
-      const Color(0xFF43C7F4),
+      localIsHost ? _hostPaint : _guestPaint,
       lean: steer,
     );
     _atmosphere(canvas, g, bounds);
     canvas.restore();
   }
+
+  static const _hostPaint = Color(0xFF43C7F4);
+  static const _guestPaint = Color(0xFFFFA45D);
 
   static const _palette = [
     Color(0xFFF25451),
@@ -638,6 +643,7 @@ class RoadScenePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant RoadScenePainter old) {
     if (playerX != old.playerX ||
+        localIsHost != old.localIsHost ||
         opponentX != old.opponentX ||
         weather != old.weather ||
         travel != old.travel ||

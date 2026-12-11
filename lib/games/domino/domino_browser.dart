@@ -11,7 +11,7 @@ window.mountArcade = ({canvas,hud,controls,status,send,tone}) => {
 .dm-scores div{padding:8px 3px;border-radius:12px;background:#18372e;border:1px solid #ffffff20;color:#eef7f3;font-size:.78rem}
 .dm-scores strong{display:block;color:#ffe0a3;font-size:1.15rem;font-variant-numeric:tabular-nums}
 .dm-board{background:linear-gradient(135deg,#507267,#203a31,#567e70);border-radius:28px;padding:7px;min-width:0;box-shadow:0 8px 20px #0009}
-.dm-felt{background:linear-gradient(225deg,#004d3a,#08745a);border:1.5px solid #32d6a055;border-radius:22px;overflow:hidden}
+.dm-felt{background:linear-gradient(to bottom left,var(--felt-start,#004d3a),var(--felt-end,#08745a));border:1.5px solid #32d6a055;border-radius:22px;overflow:hidden}
 .dm-board-label{color:#ffe0a3;font-weight:800;font-size:.82rem;margin:0;padding:7px 4px;text-align:center}
 .dm-chain{position:relative;direction:ltr;margin:0;padding:0;list-style:none;height:clamp(180px,35vh,260px);
   color:#eef7f3;font-size:.9rem}
@@ -146,6 +146,12 @@ window.mountArcade = ({canvas,hud,controls,status,send,tone}) => {
 
   function render() {
     const data = saved;
+    const colors = data?.felt;
+    const palette = Array.isArray(colors) && colors.length === 2 &&
+      colors.every(c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c))
+      ? colors : ['#004d3a','#08745a'];
+    felt.style.setProperty('--felt-start', palette[0]);
+    felt.style.setProperty('--felt-end', palette[1]);
     if (!data) {
       status.textContent = active ? 'جارٍ تحميل الجولة…' : 'بانتظار المضيف لبدء الجولة.';
       draw.disabled = pass.disabled = true;

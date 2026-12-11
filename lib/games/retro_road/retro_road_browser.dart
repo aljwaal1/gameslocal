@@ -11,6 +11,7 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
     ['#53b9db', '#d3f4ec'], ['#674d91', '#ffbc78'], ['#111f36', '#42536d'],
     ['#a9bec6', '#d8e1df'], ['#adc8d9', '#e8f0f2'], ['#566c82', '#99acb3']
   ];
+  const hostPaint='#43c7f4', guestPaint='#ffa45d';
   const paint = ['#f25451', '#f7c952', '#57d5a2', '#b694f4', '#f9a96c'];
   const roadNumber = (n) => typeof n === 'number' && Number.isFinite(n);
   const empty = () => ({guest: .5, host: .5, score: 0, day: 1, passed: 0, best: 0,
@@ -29,7 +30,7 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
     canvas.style.height='clamp(280px, 62svh, 690px)';
   }
   canvas.setAttribute('aria-label',
-    'طريق التحمل. سيارتك زرقاء وسيارة الخصم برتقالية. اسحب يمينًا أو يسارًا لتوجيه سيارتك.');
+    'طريق التحمل. سيارتك برتقالية وسيارة المضيف زرقاء. اسحب يمينًا أو يسارًا لتوجيه سيارتك.');
   const scene=document.createElement('div');
   scene.style.position='relative';
   canvas.before(scene); scene.append(canvas);
@@ -54,7 +55,16 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
   Object.assign(bar.style,{flex:'1',height:'4px',accentColor:'#398d96'});
   Object.assign(weatherLabel.style,{fontSize:'11px',color:'#496470'});
   bar.max=40; bar.setAttribute('aria-label','عدد السيارات التي تجاوزتها');
-  track.append(bar,weatherLabel); hud.replaceChildren(stats,track);
+  const seats=document.createElement('div');
+  Object.assign(seats.style,{display:'flex',justifyContent:'center',gap:'9px',marginTop:'4px'});
+  for (const [label,color] of [['أنت',guestPaint],['المضيف',hostPaint]]) {
+    const key=document.createElement('span'), marker=document.createElement('span');
+    Object.assign(marker.style,{display:'inline-block',width:'10px',height:'10px',borderRadius:'50%',
+      border:'1px solid #385264',background:color,marginInlineEnd:'4px'});
+    marker.setAttribute('aria-hidden','true');
+    key.append(marker,label);seats.append(key);
+  }
+  track.append(bar,weatherLabel); hud.replaceChildren(stats,track,seats);
   const pedals=document.createElement('div');
   Object.assign(pedals.style,{
     display:'grid',gridTemplateColumns:'1fr 1fr',direction:'ltr',gap:'10px'
@@ -523,9 +533,9 @@ window.mountArcade = function({canvas, hud, controls, send, tone}) {
     const ownX = predicted && now <= predicted.until && steerable() ?
       predicted.x : lerp(previous.guest,current.guest,t);
     if ([2,3,5].includes(current.weather)) headlights(ownX,travel);
-    car(lerp(previous.host,current.host,t),playerY,travel,'#ffa45d',true);
+    car(lerp(previous.host,current.host,t),playerY,travel,hostPaint,true);
     const lean=clamp((ownX-previous.guest)*1.5*(1-t),-.065,.065);
-    car(ownX,playerY,travel,'#43c7f4',false,lean);
+    car(ownX,playerY,travel,guestPaint,false,lean);
     atmosphere(travel);
     requestAnimationFrame(draw);
   }

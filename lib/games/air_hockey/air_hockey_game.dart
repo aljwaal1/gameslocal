@@ -82,6 +82,9 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
 
   bool get isNetworkGame => widget.networkCore != null;
   bool get isHost => widget.networkCore?.state.mode == LocalNetworkMode.host;
+  bool get _bottomIsHost => !isNetworkGame || isHost;
+  Color get _bottomIce => _bottomIsHost ? _homeIce : _awayIce;
+  Color get _topIce => _bottomIsHost ? _awayIce : _homeIce;
   String get localPlayerId => widget.networkCore?.localPlayerId ?? 'local';
 
   @override
@@ -543,10 +546,10 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
         Row(children: [
           Expanded(
               child: _Score(
-                  name: _bottomName, score: bottomScore, color: _homeIce)),
+                  name: _bottomName, score: bottomScore, color: _bottomIce)),
           const SizedBox(width: 8),
           Expanded(
-              child: _Score(name: _topName, score: topScore, color: _awayIce)),
+              child: _Score(name: _topName, score: topScore, color: _topIce)),
         ]),
         const SizedBox(height: 6),
         Semantics(
@@ -588,8 +591,8 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
                         onPointerCancel: _up,
                         child: CustomPaint(
                             size: fieldSize,
-                            painter:
-                                _HockeyPainter(puck, bottom, top, velocity)));
+                            painter: _HockeyPainter(puck, bottom, top, velocity,
+                                bottomIsHost: _bottomIsHost)));
                   })),
                   Positioned.fill(
                     child: IgnorePointer(
@@ -609,16 +612,16 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
                                       borderRadius: BorderRadius.circular(14),
                                       border: Border.all(
                                           color: _goalForBottom
-                                              ? _homeIce
-                                              : _awayIce),
+                                              ? _bottomIce
+                                              : _topIce),
                                       color: const Color(0xF00B1A2C),
                                     ),
                                     child: Text(goalEffect,
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
                                             color: _goalForBottom
-                                                ? _homeIce
-                                                : _awayIce,
+                                                ? _bottomIce
+                                                : _topIce,
                                             fontSize: 22,
                                             fontWeight: FontWeight.w900)),
                                   ),
@@ -633,7 +636,7 @@ class _AirHockeyGameScreenState extends State<AirHockeyGameScreen>
   @override
   Widget build(BuildContext context) {
     final subtitle = playing
-        ? 'حرّك المضرب · أول من يسجّل ٥ أهداف يفوز'
+        ? 'حرّك المضرب · أول من يسجّل 5 أهداف يفوز'
         : (bottomScore > topScore && (botMode || isNetworkGame)
             ? 'فزت بالمباراة!'
             : 'فاز ${bottomScore > topScore ? _bottomName : _topName} بالمباراة');
@@ -736,7 +739,18 @@ class _Score extends StatelessWidget {
 }
 
 class _HockeyPainter extends CustomPainter {
-  const _HockeyPainter(this.puck, this.bottom, this.top, this.velocity);
+  const _HockeyPainter(this.puck, this.bottom, this.top, this.velocity,
+      {required this.bottomIsHost});
+  final bool bottomIsHost;
+  Color get bottomIce => bottomIsHost ? _homeIce : _awayIce;
+  Color get topIce => bottomIsHost ? _awayIce : _homeIce;
+  static const _hostView = [
+    Color(0xFF3C2040),
+    Color(0xFF17263C),
+    Color(0xFF18334E),
+    Color(0xFF162D48),
+    Color(0xFF094443),
+  ];
   final Offset puck, bottom, top, velocity;
   Offset p(Offset x, Size s) => Offset(x.dx * s.width, x.dy * s.height);
   @override
@@ -753,17 +767,11 @@ class _HockeyPainter extends CustomPainter {
     c.drawRect(
       rect,
       Paint()
-        ..shader = const LinearGradient(
+        ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          stops: [0, .18, .50, .82, 1],
-          colors: [
-            Color(0xFF3C2040),
-            Color(0xFF17263C),
-            Color(0xFF18334E),
-            Color(0xFF162D48),
-            Color(0xFF094443),
-          ],
+          stops: const [0, .18, .50, .82, 1],
+          colors: bottomIsHost ? _hostView : _hostView.reversed.toList(),
         ).createShader(rect),
     );
     c.drawRRect(
@@ -771,10 +779,10 @@ class _HockeyPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = rim
-        ..shader = const LinearGradient(
+        ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [_awayIce, Color(0xFF5B749B), _homeIce],
+          colors: [topIce, const Color(0xFF5B749B), bottomIce],
         ).createShader(rect),
     );
 
@@ -783,8 +791,8 @@ class _HockeyPainter extends CustomPainter {
       ..strokeWidth = 1;
     final boundary = w * .042;
     for (final (color, edge, inward) in [
-      (_awayIce, 0.0, 1.0),
-      (_homeIce, h, -1.0),
+      (topIce, 0.0, 1.0),
+      (bottomIce, h, -1.0),
     ]) {
       traces.color = color.withAlpha(48);
       final goalY = edge + inward * h * .115;
@@ -803,8 +811,8 @@ class _HockeyPainter extends CustomPainter {
     c.drawLine(Offset(rim, mid.dy), Offset(w - rim, mid.dy), line);
     c.drawCircle(mid, w * .15, line);
     c.drawCircle(mid, w * .011, Paint()..color = const Color(0xFFB6D5E1));
-    _goal(c, s, true, _awayIce);
-    _goal(c, s, false, _homeIce);
+    _goal(c, s, true, topIce);
+    _goal(c, s, false, bottomIce);
 
     final puckPx = p(puck, s);
     final trail = p(velocity, s);
@@ -821,8 +829,8 @@ class _HockeyPainter extends CustomPainter {
       }
     }
 
-    _disc(c, p(top, s), w * .065, _awayIce, paddle: true);
-    _disc(c, p(bottom, s), w * .065, _homeIce, paddle: true);
+    _disc(c, p(top, s), w * .065, topIce, paddle: true);
+    _disc(c, p(bottom, s), w * .065, bottomIce, paddle: true);
     _disc(c, puckPx, w * .035, const Color(0xFFF7F9ED), paddle: false);
     c.restore();
   }
@@ -898,6 +906,7 @@ class _HockeyPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _HockeyPainter old) =>
+      bottomIsHost != old.bottomIsHost ||
       puck != old.puck ||
       bottom != old.bottom ||
       top != old.top ||

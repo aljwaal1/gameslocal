@@ -611,6 +611,8 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
               'y': o.y,
               'type': o.type.index,
               'size': o.size,
+              if (o.type == PlaneObstacleKind.crossing)
+                'heading': o.velocityX > 0 ? 1 : -1,
             },
           )
           .toList(),
@@ -707,6 +709,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
                               PlaneObstacleKind.values.length - 1,
                             )],
                     size: (e['size'] as num).toDouble(),
+                    velocityX: e['heading'] == 1 ? 1 : -1,
                   ),
                 ),
           );
@@ -1180,6 +1183,7 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
                       painter: PlaneScenePainter(
                         scenery: PlaneStageScenery.forStage(level),
                         localX: planeX,
+                        localIsHost: !isNetworkGame || isHost,
                         boosting: running && alive && _boosting,
                         gateY: _campaign.gateHealth > 0 ? _gateY : null,
                         gateRatio:

@@ -50,6 +50,10 @@ async function main() {
     const net=await sample(page,.5,.022), plain=await sample(page,.52,.022);
     assert.ok(net[0]>plain[0]+12,'native end net contains vertical threads');
     const puck=await sample(page,.5,.70);
+    const hostPaddle=await sample(page,.40,.17);
+    const guestPaddle=await sample(page,.66,.85);
+    assert.ok(hostPaddle[1]>hostPaddle[0]+45,'Android host keeps its turquoise paddle');
+    assert.ok(guestPaddle[0]>guestPaddle[1]+35,'Safari guest keeps its pink paddle');
     assert.ok(puck[0]>210 && puck[2]>200,'guest view mirrors host puck across center line');
     for (const x of [.55,.60,.65]) {
       await state(page,{...hockey,puckX:x});
@@ -74,9 +78,9 @@ async function main() {
     assert.equal(await page.locator('progress').evaluate(e=>e.value),19);
     assert.ok(matches(await sample(page,.05,.01),'#53b9db',12),'native sunny sky');
     const nativeCar=await sample(page,.35,.771);
-    assert.ok(nativeCar[2]>nativeCar[0]+44,'blue solid car roof on guest lane');
+    assert.ok(nativeCar[0]>nativeCar[2]+30,'amber solid car roof on guest lane');
     const remote=await sample(page,.65,.771);
-    assert.ok(remote[0]>remote[2]+30,'amber solid car roof on host lane');
+    assert.ok(remote[2]>remote[0]+44,'blue solid car roof on host lane');
     for (const [weather,sky] of [[1,'#674d91'],[2,'#111f36'],[3,'#a9bec6'],[4,'#adc8d9'],[5,'#566c82']]) {
       await state(page,{...road,weather});
       await frame(page,500+weather*120);

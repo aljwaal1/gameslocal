@@ -1,8 +1,8 @@
-name: GamesLocal Android–Safari Review APK
+name: GamesLocal Shared Art Review APK
 
 on:
   push:
-    branches: [review/android-safari-parity-dec11]
+    branches: [review/shared-visual-spec-dec11]
 
 permissions:
   contents: read
@@ -90,14 +90,14 @@ jobs:
           source = source.replace(marker, marker + '\n' + '\n'.join(additions), 1)
           assert 'android:label="gameslocal"' in source
           manifest.write_text(source.replace('android:label="gameslocal"',
-              'android:label="GamesLocal Match Review"', 1), encoding='utf-8')
+              'android:label="GamesLocal Shared Art"', 1), encoding='utf-8')
           # An independently installable review APK never replaces the existing app.
           app_gradle = Path('android/app/build.gradle.kts')
           gradle_source = app_gradle.read_text(encoding='utf-8')
           previous_id = 'applicationId = "com.explapp.gameslocal"'
           assert gradle_source.count(previous_id) == 1
           app_gradle.write_text(gradle_source.replace(previous_id,
-              'applicationId = "com.explapp.gameslocal.matchreview"', 1), encoding='utf-8')
+              'applicationId = "com.explapp.gameslocal.sharedart"', 1), encoding='utf-8')
           PY
           built=0
           for attempt in 1 2; do
@@ -112,24 +112,24 @@ jobs:
           done
           test "$built" -eq 1
           mkdir -p review-apk
-          cp build/app/outputs/flutter-apk/app-release.apk review-apk/GamesLocal-Match-Review.apk
+          cp build/app/outputs/flutter-apk/app-release.apk review-apk/GamesLocal-Shared-Art.apk
           cd review-apk
-          unzip -tq GamesLocal-Match-Review.apk
+          unzip -tq GamesLocal-Shared-Art.apk
           tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          "$tools_dir/apksigner" verify --verbose --print-certs GamesLocal-Match-Review.apk | tee ../diagnostics/signature.txt
-          "$tools_dir/aapt" dump badging GamesLocal-Match-Review.apk > ../diagnostics/badging.txt
-          grep -F "package: name='com.explapp.gameslocal.matchreview'" ../diagnostics/badging.txt
-          sha256sum GamesLocal-Match-Review.apk | tee SHA256SUMS
+          "$tools_dir/apksigner" verify --verbose --print-certs GamesLocal-Shared-Art.apk | tee ../diagnostics/signature.txt
+          "$tools_dir/aapt" dump badging GamesLocal-Shared-Art.apk > ../diagnostics/badging.txt
+          grep -F "package: name='com.explapp.gameslocal.sharedart'" ../diagnostics/badging.txt
+          sha256sum GamesLocal-Shared-Art.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: gameslocal-match-review-apk
+          name: gameslocal-shared-art-apk
           path: review-apk/
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: gameslocal-match-review-diagnostics
+          name: gameslocal-shared-art-diagnostics
           path: diagnostics/
           if-no-files-found: ignore
           retention-days: 7

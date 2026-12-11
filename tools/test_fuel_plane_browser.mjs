@@ -4,7 +4,8 @@ import {test} from 'node:test';
 import vm from 'node:vm';
 
 const source = readFileSync(new URL('../lib/games/fuel_plane/fuel_plane_browser.dart', import.meta.url), 'utf8');
-const js = source.match(/r'''([\s\S]*?)''';/)[1];
+const art = readFileSync(new URL('../lib/games/fuel_plane/plane_aircraft_art.dart', import.meta.url), 'utf8').split("r'''")[1].split("'''")[0];
+const js = 'const planeVector = ' + art + ';\n' + source.match(/r'''([\s\S]*?)''';/)[1];
 const field = (stage, overrides={}) => ({action:'plane_state', running:true, level:stage,
   alive:true, remoteAlive:true, fuel:90, remoteFuel:48, score:913,
   remoteScore:613, planeX:.25, remoteX:.65, distance:1520, objects:[
@@ -12,11 +13,11 @@ const field = (stage, overrides={}) => ({action:'plane_state', running:true, lev
   ], bullets:[{x:.25,y:.6,remote:false},{x:.65,y:.6,remote:true}], ...overrides});
 
 function mount(){
-  const paints=[], gradients=[], sent=[];
+  const paints=[], gradients=[], sent=[], transforms=[];
   const ctx = new Proxy({}, {get(state,key){
     if (key in state) return state[key];
     if (/^create.*Gradient$/.test(key)) return () => ({addColorStop:(_,color)=>gradients.push(color)});
-    return (...args) => { if (key==='fill' || key==='fillRect' || key==='stroke') paints.push([key,state.fillStyle,...args]); };
+    return (...args) => { if (key==='fill' || key==='fillRect' || key==='stroke') paints.push([key,state.fillStyle,...args]); if (['translate','rotate'].includes(key)) transforms.push([key,...args]); };
   }});
   const element=()=>({style:{}, attrs:{}, children:[], listeners:{},textContent:'',
     setAttribute(k,v){this.attrs[k]=v;}, replaceChildren(...c){this.children=c;},
@@ -29,7 +30,7 @@ function mount(){
   vm.runInNewContext(js,{window,document,performance:{now:()=>1000},setTimeout,clearTimeout,setInterval,clearInterval});
   const game=window.mountArcade({canvas,hud,controls,status,send:p=>sent.push(p),tone(){}});
   game.connection(true,true);
-  return {game,canvas,hud,controls,paints,gradients,sent};
+  return {game,canvas,hud,controls,paints,gradients,sent,transforms};
 }
 
 test('uses authoritative stage for all five native scenery palettes and repeats at stage 6',()=>{
@@ -62,4 +63,29 @@ test('renders own fuel, both scores and host stage without changing the controls
   assert.match(all(t.hud),/المرحلة 2/);
   const range=t.controls.children[1];range.value='.72';range.listeners.input();
   assert.equal(JSON.stringify(t.sent),JSON.stringify([{action:'plane_control',x:.72}]));
+});
+
+test('the same host position is blue and the Safari seat is amber',()=>{
+  const t=mount(); t.gradients.length=0;
+  t.game.state(field(2,{objects:[],bullets:[]}));
+  // Flight field draws the host first, guest second. The trim is also used on the aircraft wing.
+  const palette=t.gradients.filter(c=>c==='#81efff'||c==='#ffc366');
+  assert.equal(palette[0],'#81efff','cyan first aircraft at the host position');
+  assert.equal(palette.at(-1),'#ffc366','amber second aircraft at the guest position');
+});
+
+test('an old snapshot with no crossing heading has the native left turn fallback',()=>{
+  const t=mount(); t.transforms.length=0;
+  t.game.state(field(2,{objects:[{type:3,x:.5,y:.4,size:.066}]}));
+  assert.ok(t.transforms.some(v=>v[0]==='rotate' && v[1]===-Math.PI/2));
+});
+
+test('shared vectors supply the same airframe art for all renderers',()=>{
+  const spec=JSON.parse(art);
+  assert.deepEqual(Object.keys(spec.paths).sort(),['body','cockpit','enemyWings','tail','wings']);
+  assert.deepEqual(spec.paths.body[0],['M',0,-50]);
+  assert.deepEqual(spec.paths.tail.at(-1),['Z']);
+  const t=mount();t.transforms.length=0;
+  t.game.state(field(2,{objects:[{type:3,x:.5,y:.4,size:.066,heading:1}]}));
+  assert.ok(t.transforms.some(v=>v[0]==='rotate' && v[1]===Math.PI/2));
 });

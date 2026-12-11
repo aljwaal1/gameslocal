@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'plane_aircraft_art.dart';
 import 'plane_stage_scenery.dart';
 import 'plane_scene_geometry.dart';
 import 'plane_scene_motion.dart';
@@ -23,12 +24,51 @@ class PlaneProjectile {
 }
 
 enum _Aircraft {
-  local(Color(0xff81efff), Color(0xff167ab0), Color(0xffe5faff)),
-  remote(Color(0xffffc366), Color(0xffb95321), Color(0xfffff1c7)),
-  enemy(Color(0xfff06765), Color(0xff8f283a), Color(0xffffb4a0));
+  local('host'),
+  remote('guest'),
+  enemy('enemy');
 
-  const _Aircraft(this.highlight, this.base, this.trim);
-  final Color highlight, base, trim;
+  const _Aircraft(this.palette);
+  final String palette;
+  Color get highlight => _aircraftColors[palette]![0];
+  Color get base => _aircraftColors[palette]![1];
+  Color get trim => _aircraftColors[palette]![2];
+}
+
+final _aircraftColors = {
+  for (final entry in planeAircraftPalettes.entries)
+    entry.key: entry.value
+        .map((swatch) =>
+            Color(int.parse(swatch.substring(1), radix: 16) | 0xff000000))
+        .toList(growable: false),
+};
+
+Path _planeVectorPath(String name, {bool hostile = false}) =>
+    _aircraftPaths[hostile ? 'enemyWings' : name]!;
+
+final _aircraftPaths = {
+  for (final entry in planeAircraftPaths.entries)
+    entry.key: _buildAircraftPath(entry.value),
+};
+
+Path _buildAircraftPath(List<List<Object?>> commands) {
+  final path = Path();
+  for (final command in commands) {
+    double p(int index) => (command[index] as num).toDouble();
+    switch (command.first) {
+      case 'M':
+        path.moveTo(p(1), p(2));
+      case 'L':
+        path.lineTo(p(1), p(2));
+      case 'Q':
+        path.quadraticBezierTo(p(1), p(2), p(3), p(4));
+      case 'C':
+        path.cubicTo(p(1), p(2), p(3), p(4), p(5), p(6));
+      case 'Z':
+        path.close();
+    }
+  }
+  return path;
 }
 
 class PlaneScenePainter extends CustomPainter {
@@ -36,6 +76,7 @@ class PlaneScenePainter extends CustomPainter {
     required this.localX,
     this.remoteX,
     this.localAlive = true,
+    this.localIsHost = true,
     this.boosting = false,
     this.remoteAlive = true,
     required this.distance,
@@ -52,7 +93,7 @@ class PlaneScenePainter extends CustomPainter {
   final double? gateY;
   final double gateRatio;
   final double? remoteX;
-  final bool localAlive, remoteAlive, boosting;
+  final bool localAlive, remoteAlive, boosting, localIsHost;
   final int distance;
   final List<PlaneObstacle> obstacles;
   final List<PlaneProjectile> projectiles;
@@ -80,13 +121,15 @@ class PlaneScenePainter extends CustomPainter {
 
     final span = geometry.aircraftSize(PlaneSceneGeometry.playerY);
     final peer = remoteX;
+    final localArt = localIsHost ? _Aircraft.local : _Aircraft.remote;
+    final peerArt = localIsHost ? _Aircraft.remote : _Aircraft.local;
     if (peer != null && remoteAlive) {
       final center = geometry.project(peer, PlaneSceneGeometry.playerY);
       if (localAlive && (peer - localX).abs() * size.width < span.width * .55) {
         // When the two aircraft share a collision center, show the peer's
         // amber silhouette just beyond the local wings.
         final ring = Paint()
-          ..color = _Aircraft.remote.highlight
+          ..color = peerArt.highlight
           ..strokeWidth = 1.6
           ..strokeCap = StrokeCap.round
           ..style = PaintingStyle.stroke;
@@ -102,7 +145,7 @@ class PlaneScenePainter extends CustomPainter {
         canvas,
         center,
         span,
-        _Aircraft.remote,
+        peerArt,
         bank: motion?.remoteBank ?? 0,
         muzzle: motion?.muzzleOpacity(remote: true) ?? 0,
       );
@@ -112,7 +155,7 @@ class PlaneScenePainter extends CustomPainter {
         canvas,
         geometry.project(localX, PlaneSceneGeometry.playerY),
         span,
-        _Aircraft.local,
+        localArt,
         bank: motion?.localBank ?? 0,
         boostedExhaust: boosting,
         muzzle: motion?.muzzleOpacity(remote: false) ?? 0,
@@ -543,8 +586,8 @@ class PlaneScenePainter extends CustomPainter {
   ) {
     final center = geometry.project(shot.x, shot.y);
     final radius = (geometry.aircraftSize(shot.y).width * .055).clamp(1.3, 3.4);
-    final color =
-        shot.remote ? const Color(0xffffc475) : const Color(0xffa4f5ff);
+    final fromGuest = shot.remote == localIsHost;
+    final color = fromGuest ? const Color(0xffffc475) : const Color(0xffa4f5ff);
     final glow = Rect.fromCenter(
       center: center,
       width: radius * 7,
@@ -591,41 +634,9 @@ class PlaneScenePainter extends CustomPainter {
     canvas.rotate(rotation ?? (hostile ? math.pi : bank));
     canvas.scale(size.width / 100 * (1 - bank.abs() * .23), size.height / 100);
     final paint = Paint();
-    final wings = Path()
-      ..moveTo(-6, -22)
-      ..cubicTo(-13, -21, -19, -12, -26, -7)
-      ..lineTo(-47, hostile ? -12 : 3)
-      ..quadraticBezierTo(-50, 4, -50, 10)
-      ..lineTo(-48, 21)
-      ..quadraticBezierTo(-46, 25, -41, 23)
-      ..lineTo(-10, 15)
-      ..quadraticBezierTo(0, 13, 10, 15)
-      ..lineTo(41, 23)
-      ..quadraticBezierTo(46, 25, 48, 21)
-      ..lineTo(50, 10)
-      ..quadraticBezierTo(50, 4, 47, hostile ? -12 : 3)
-      ..lineTo(26, -7)
-      ..cubicTo(19, -12, 13, -21, 6, -22)
-      ..close();
-    final body = Path()
-      ..moveTo(0, -50)
-      ..cubicTo(-10, -48, -12, -32, -12, -15)
-      ..cubicTo(-12, 7, -10, 21, -7, 36)
-      ..quadraticBezierTo(-5, 46, 0, 48)
-      ..quadraticBezierTo(5, 46, 7, 36)
-      ..cubicTo(10, 21, 12, 7, 12, -15)
-      ..cubicTo(12, -32, 10, -48, 0, -50)
-      ..close();
-    final tail = Path()
-      ..moveTo(-5, 23)
-      ..quadraticBezierTo(-12, 31, -23, 36)
-      ..quadraticBezierTo(-27, 39, -24, 43)
-      ..lineTo(-5, 39)
-      ..lineTo(5, 39)
-      ..lineTo(24, 43)
-      ..quadraticBezierTo(27, 39, 23, 36)
-      ..quadraticBezierTo(12, 31, 5, 23)
-      ..close();
+    final wings = _planeVectorPath('wings', hostile: hostile);
+    final body = _planeVectorPath('body');
+    final tail = _planeVectorPath('tail');
 
     paint
       ..color = const Color(0x7506212d)
@@ -704,12 +715,7 @@ class PlaneScenePainter extends CustomPainter {
       stops: const [0, .33, .65, 1],
     ).createShader(body.getBounds());
     canvas.drawPath(body, paint);
-    final cockpit = Path()
-      ..moveTo(0, -33)
-      ..cubicTo(-7, -32, -8, -18, -5, -10)
-      ..quadraticBezierTo(0, -7, 5, -10)
-      ..cubicTo(8, -18, 7, -32, 0, -33)
-      ..close();
+    final cockpit = _planeVectorPath('cockpit');
     paint.shader = const LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
@@ -803,6 +809,7 @@ class PlaneScenePainter extends CustomPainter {
       oldDelegate.localX != localX ||
       oldDelegate.remoteX != remoteX ||
       oldDelegate.localAlive != localAlive ||
+      oldDelegate.localIsHost != localIsHost ||
       oldDelegate.boosting != boosting ||
       oldDelegate.remoteAlive != remoteAlive ||
       oldDelegate.distance != distance ||

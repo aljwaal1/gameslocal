@@ -1,0 +1,2 @@
+# Android/Safari visual parity, follow-up
+Use Android's public visual state as the reference, not a second game's interpretation. Identical players and objects keep their visual identity; the labels, controls, and hidden information are viewed from each seat. Match the known mismatches in the flight field, checkers and domino. Check existing browser routes for all 13 games before shipping as an independent APK. No changes to the store, LAN authorization, deal, turn rules, or private data.

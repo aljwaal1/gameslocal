@@ -708,6 +708,7 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
                                   size: Size.infinite,
                                   painter: RoadScenePainter(
                                     playerX: playerX,
+                                    localIsHost: !isNetworkGame || isHost,
                                     opponentX: isNetworkGame ? remoteX : null,
                                     traffic: cars
                                         .map(

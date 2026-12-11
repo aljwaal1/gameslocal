@@ -1,5 +1,10 @@
+import 'plane_aircraft_art.dart';
+
 /// Guest-only renderer for the native Fuel Plane LAN simulation.
-const String fuelPlaneBrowserScript = r'''
+const String fuelPlaneBrowserScript =
+    'const planeVector = $planeAircraftArtJson;\n' + _flightRenderer;
+
+const String _flightRenderer = r'''
 'use strict';
 window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
   const width = 400, height = 660;
@@ -26,7 +31,8 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
   const stageValue = document.createElement('span');
   const otherValue = document.createElement('span');
   const scoreValue = document.createElement('span');
-  otherValue.style.color='#fff1c7';
+  otherValue.style.color='#81efff';
+  scoreValue.style.color='#fff1c7';
   for(const metric of [stageValue,otherValue,scoreValue]) metric.style.unicodeBidi='plaintext';
   metrics.replaceChildren(stageValue,otherValue,scoreValue);
   const fuelGauge = document.createElement('progress');
@@ -186,9 +192,9 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
     const fuel = s ? Math.ceil(s.guestFuel) : 0;
     const low = !!s && s.running && s.guestAlive && s.guestFuel <= 8;
     fuelValue.textContent = s ? '⛽ ' + fuel + '%' : '⛽ —';
-    fuelValue.style.color = low ? '#fb7185' : '#81efff';
+    fuelValue.style.color = low ? '#fb7185' : '#fff1c7';
     stageValue.textContent = s ? 'المرحلة ' + s.level : 'المرحلة —';
-    otherValue.textContent = s ? 'الآخر: ' + s.hostScore : 'الآخر: —';
+    otherValue.textContent = s ? 'المضيف: ' + s.hostScore : 'الآخر: —';
     scoreValue.textContent = s ? 'نقاطك: ' + s.guestScore : 'نقاطك: —';
     fuelGauge.value = s ? s.guestFuel : 0;
     fuelGauge.style.accentColor = low ? '#fb7185' : '#22d3ee';
@@ -219,11 +225,19 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
     ['#164a65', '#176681', '#103b57'], ['#6d482e', '#412e2b'],
     ['#088c9c', '#124764'], ['#477d9a', '#254b67'], ['#183048', '#091728'],
   ];
-  const aircraftColors = {
-    local: ['#81efff', '#167ab0', '#e5faff'],
-    remote: ['#ffc366', '#b95321', '#fff1c7'],
-    enemy: ['#f06765', '#8f283a', '#ffb4a0'],
-  };
+  const aircraftColors = planeVector.palettes;
+  function trace(path) {
+    ctx.beginPath();
+    for (const [op,...xy] of planeVector.paths[path]) {
+      switch (op) {
+        case 'M': ctx.moveTo(...xy); break;
+        case 'L': ctx.lineTo(...xy); break;
+        case 'Q': ctx.quadraticCurveTo(...xy); break;
+        case 'C': ctx.bezierCurveTo(...xy); break;
+        case 'Z': ctx.closePath(); break;
+      }
+    }
+  }
   function gradient(x1, y1, x2, y2, colors, stops) {
     const g = ctx.createLinearGradient(x1, y1, x2, y2);
     colors.forEach((c,i)=>g.addColorStop(stops ? stops[i] : i/(colors.length-1),c));
@@ -277,7 +291,13 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
         const r=width*[.102,.061,.036,.115,.05][i];
         ctx.save();ctx.translate(x,y);ctx.rotate(i*.7-.8);
         for (const [k,c] of [[1.65,'#3ec3b655'],[1.29,'#62ab9c'],[1.11,'#b8b680'],[1,'#4b7852'],[.65,'#345e46']]) {
-          ellipse(0,0,r*k,r*.71*k,c);
+          ctx.save();ctx.scale(r*k,r*k);ctx.beginPath();ctx.moveTo(-.88,-.27);
+          ctx.bezierCurveTo(-.8,-.69,-.28,-.55,.02,-.78);
+          ctx.bezierCurveTo(.47,-.95,.4,-.23,.7,-.25);
+          ctx.bezierCurveTo(1.07,-.2,.86,.21,.48,.36);
+          ctx.bezierCurveTo(.23,.72,-.15,.8,-.37,.58);
+          ctx.bezierCurveTo(-.48,.34,-1.12,.27,-.88,-.27);
+          ctx.closePath();fill(c);ctx.restore();
         }
         ctx.restore();
       }
@@ -286,6 +306,16 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
         const len=width*(.025+(i%7)*.011);
         ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+len*.52,y-3,x+len,y-1);
         ctx.strokeStyle='#7ac6d338';ctx.lineWidth=1;ctx.stroke();
+      }
+      for (let i=0;i<6;i++) {
+        const x=width*(.12+((i*29)%85)/100), y=height*(((i*.268+travel*1.32)%1.6)-.3);
+        const rx=width*(.46+(i%3)*.14)/2, ry=width*(.19+(i%2)*.13)/2;
+        for (let j=0;j<3;j++) {
+          ctx.save();ctx.translate(x+width*.12*j,y-width*.024*j);ctx.scale(rx,ry);
+          const cloud=ctx.createRadialGradient(0,0,0,0,0,1);
+          cloud.addColorStop(0,'#dcf5f765');cloud.addColorStop(.68,'#dcf5f70e');cloud.addColorStop(1,'#dcf5f700');
+          ellipse(0,0,1,1,cloud);ctx.restore();
+        }
       }
       rect(0,0,width,height,gradient(0,0,0,height,['#b7d9e558','#b7d9e500','#082b461a'],[0,.3,1]));
     } else if (stage === 1) {
@@ -338,16 +368,13 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
     const [glow,base,trim] = aircraftColors[role];
     const hostile = role === 'enemy';
     ctx.save();ctx.translate(x,y);ctx.rotate(rotation);ctx.scale(span/100,span*1.13/100);
-    ctx.beginPath();ctx.moveTo(-6,-22);ctx.bezierCurveTo(-13,-21,-19,-12,-26,-7);
-    ctx.lineTo(-47,hostile?-12:3);ctx.quadraticCurveTo(-50,4,-50,10);ctx.lineTo(-48,21);
-    ctx.quadraticCurveTo(-46,25,-41,23);ctx.lineTo(-10,15);ctx.quadraticCurveTo(0,13,10,15);
-    ctx.lineTo(41,23);ctx.quadraticCurveTo(46,25,48,21);ctx.lineTo(50,10);
-    ctx.quadraticCurveTo(50,4,47,hostile?-12:3);ctx.lineTo(26,-7);
-    ctx.bezierCurveTo(19,-12,13,-21,6,-22);ctx.closePath();
-    ctx.shadowColor='#06212d75';ctx.shadowBlur=5;ctx.shadowOffsetY=5;
-    fill(gradient(0,-22,0,25,[trim,glow,base],[0,.47,1]));
-    ctx.shadowBlur=ctx.shadowOffsetY=0;
-    polygon([[-5,23],[-24,36],[-24,43],[-5,39],[5,39],[24,43],[24,36],[5,23]],glow);
+    const wings = hostile ? 'enemyWings' : 'wings';
+    ctx.save();ctx.translate(4,9);
+    ctx.shadowColor='#06212d75';ctx.shadowBlur=3;
+    for (const path of [wings,'body','tail']) {trace(path);fill('#06212d75');}
+    ctx.restore();
+    trace(wings);fill(gradient(0,-22,0,25,[trim,glow,base],[0,.47,1]));
+    trace('tail');fill(glow);
     for (const side of [-1,1]) {
       const pod=side*18, exhaust=59+((snapshot?.distance||0)%4)*1.3;
       ctx.beginPath();ctx.moveTo(side*14,29);
@@ -356,21 +383,16 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
       roundRect(pod-5.5,-7,11,40,5.5,base);roundRect(pod-4,-4,6,30,3,glow);
       ellipse(pod,30,4,2.5,trim);stroke(side*32,8,side*44,13,trim,3);
     }
-    ctx.beginPath();ctx.moveTo(0,-50);ctx.bezierCurveTo(-10,-48,-12,-32,-12,-15);
-    ctx.bezierCurveTo(-12,7,-10,21,-7,36);ctx.quadraticCurveTo(-5,46,0,48);
-    ctx.quadraticCurveTo(5,46,7,36);ctx.bezierCurveTo(10,21,12,7,12,-15);
-    ctx.bezierCurveTo(12,-32,10,-48,0,-50);ctx.closePath();
-    fill(gradient(-12,48,12,-50,[base,trim,glow,base],[0,.33,.65,1]));
-    ctx.beginPath();ctx.moveTo(0,-33);ctx.bezierCurveTo(-7,-32,-8,-18,-5,-10);
-    ctx.quadraticCurveTo(0,-7,5,-10);ctx.bezierCurveTo(8,-18,7,-32,0,-33);ctx.closePath();
-    fill(gradient(-6,-33,6,-9,['#d7f6ff','#3c82a0','#0e324e']));stroke(-2,0,-1,27,trim,2);
+    trace('body');fill(gradient(-12,0,12,0,[base,trim,glow,base],[0,.33,.65,1]));
+    trace('cockpit');fill(gradient(-8,-33,8,-7,['#d7f6ff','#3c82a0','#0e324e']));
+    stroke(-2,0,-1,27,trim,2);
     ctx.restore();
   }
   function object(o, stage) {
     const [x,y]=worldPoint(o);
     const span=aircraftSpan(o.y)*clip(o.size/.066,.65,1.3);
     if (o.type===2 || o.type===3) {
-      aircraft(x,y,span*(o.type===2?.83:.87),'enemy',o.type===2?Math.PI:(o.heading===-1?-1:1)*Math.PI/2);
+      aircraft(x,y,span*(o.type===2?.83:.87),'enemy',o.type===2?Math.PI:(o.heading===1?1:-1)*Math.PI/2);
       return;
     }
     ctx.save();ctx.translate(x,y);const scale=span / 30;
@@ -406,7 +428,7 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
     for (const o of s.objects) object(o,stage);
     for (const b of s.bullets) {
       const [x,y]=worldPoint(b), r=clip(aircraftSpan(b.y)*.055,1.3,3.4);
-      const c=b.remote===true?'#a4f5ff':'#ffc475';
+      const c=b.remote===true?'#ffc475':'#a4f5ff';
       const halo=ctx.createRadialGradient(x,y,0,x,y,r*3.5);
       halo.addColorStop(0,c+'87');halo.addColorStop(1,c+'00');
       ellipse(x,y,r*3.5,r*4.5,halo);roundRect(x-r*.725,y-r*2.45,r*1.45,r*4.9,r*.7,c);
@@ -416,12 +438,12 @@ window.mountArcade = function({canvas, hud, controls, status, send, tone}) {
     if (s.hostAlive) {
       const x=s.hostX*width;
       if (s.guestAlive && Math.abs(s.hostX-s.guestX)*width<span*.55) {
-        ctx.strokeStyle=aircraftColors.remote[0];ctx.lineWidth=1.6;
+        ctx.strokeStyle=aircraftColors.host[0];ctx.lineWidth=1.6;
         for (const a of [.2,Math.PI+.2]) {ctx.beginPath();ctx.ellipse(x,y,span*.58,span*.65,0,a,a+.85);ctx.stroke();}
       }
-      aircraft(x,y,span,'remote');
+      aircraft(x,y,span,'host');
     }
-    if (s.guestAlive) aircraft(s.guestX*width,y,span,'local');
+    if (s.guestAlive) aircraft(s.guestX*width,y,span,'guest');
     if (s.running && s.guestAlive && s.guestFuel<=8) {
       ctx.strokeStyle='#fb7185';ctx.lineWidth=5;ctx.strokeRect(2.5,2.5,width-5,height-5);
     }

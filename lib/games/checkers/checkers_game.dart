@@ -11,6 +11,7 @@ import '../../core/pregame_qr_lobby.dart';
 import '../../core/network/local_network_core.dart';
 import '../../core/network/network_message.dart';
 import '../../design/app_theme.dart';
+import '../../design/browser_art.dart';
 
 import 'checkers_match_status.dart';
 import 'checkers_iphone_web.dart';
@@ -109,6 +110,7 @@ class CheckersGameScreen extends StatefulWidget {
 
 class _CheckersGameScreenState extends State<CheckersGameScreen> {
   final settings = AppSettingsController.instance;
+  late int _lastTableColor;
   final random = Random();
 
   late List<List<Piece>> board;
@@ -158,6 +160,8 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
   @override
   void initState() {
     super.initState();
+    _lastTableColor = settings.tableColorIndex;
+    settings.addListener(_refreshTableArt);
     playVsBot = !networkMode;
     networkSubscription =
         widget.networkCore?.messages.listen(_handleNetworkMessage);
@@ -167,8 +171,15 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
     }
   }
 
+  void _refreshTableArt() {
+    if (_lastTableColor == settings.tableColorIndex) return;
+    _lastTableColor = settings.tableColorIndex;
+    _broadcastIphoneState();
+  }
+
   @override
   void dispose() {
+    settings.removeListener(_refreshTableArt);
     _botMoveTimer?.cancel();
     networkSubscription?.cancel();
     _iphonePlayersSub?.cancel();
@@ -736,11 +747,18 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
     final blackMoves = !redTurn && !gameFinished
         ? allLegalMoves(forRed: false)
         : const <CheckersMove>[];
-    final sources = blackMoves
+    final usableMoves = blackMoves.where((move) =>
+        !mustContinueCapture ||
+        (move.fromRow == selectedRow && move.fromCol == selectedCol));
+    final sources =
+        usableMoves.map((move) => '${move.fromRow},${move.fromCol}').toSet();
+    final captures = usableMoves.where((move) => move.isCapture);
+    final forced =
+        captures.map((move) => '${move.fromRow},${move.fromCol}').toSet();
+    final captureTargets = captures
         .where((move) =>
-            !mustContinueCapture ||
-            (move.fromRow == selectedRow && move.fromCol == selectedCol))
-        .map((move) => '${move.fromRow},${move.fromCol}')
+            move.fromRow == selectedRow && move.fromCol == selectedCol)
+        .map((move) => '${move.toRow},${move.toCol}')
         .toSet();
     final targets = possibleTargets.toList();
     bridge.broadcastToPlayers((playerId) {
@@ -749,6 +767,7 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
           seated && _blackBrowserConnected && !redTurn && !gameFinished;
       return <String, dynamic>{
         'type': 'state',
+        'tableColor': browserRgb(tableColor),
         'message': message,
         'redTurn': redTurn,
         'seat': seated,
@@ -760,6 +779,8 @@ class _CheckersGameScreenState extends State<CheckersGameScreen> {
             canPlay && selectedRow != null ? '$selectedRow,$selectedCol' : '',
         'sources': canPlay ? sources.toList() : const <String>[],
         'targets': canPlay ? targets : const <String>[],
+        'forced': canPlay ? forced.toList() : const <String>[],
+        'captureTargets': canPlay ? captureTargets.toList() : const <String>[],
         'board': board
             .map((row) => row.map((piece) => piece.name).toList())
             .toList(),

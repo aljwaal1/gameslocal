@@ -134,6 +134,35 @@ void main() {
     expect(web.views['second']!['canPlay'], false);
   });
 
+  testWidgets('Safari table tracks Android settings without changing the board',
+      (tester) async {
+    final settings = AppSettingsController.instance;
+    final original = settings.tableColorIndex;
+    addTearDown(() => settings.setTableColorIndex(original));
+    settings.setTableColorIndex(0);
+    final core = _Host('checkers');
+    final web = _Bridge();
+    addTearDown(core.dispose);
+    await tester.pumpWidget(MaterialApp(
+        home: CheckersGameScreen(
+      networkCore: core,
+      iphoneBridgeFactory: () => web,
+    )));
+    web.connect();
+    await tester.pumpAndSettle();
+    final initialBoard = web.views['first']!['board'];
+    const colors = ['#073b3a', '#6b4f2a', '#1e3a8a', '#111827'];
+    for (var i = 0; i < colors.length; i++) {
+      settings.setTableColorIndex(i);
+      await tester.pump();
+      expect(web.views['first']!['tableColor'], colors[i]);
+      expect(web.views['second']!['tableColor'], colors[i]);
+      expect(web.views['first']!['board'], initialBoard);
+      expect(web.views['second']!['canPlay'], false);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('existing native Black is not replaced by Safari',
       (tester) async {
     final core = _Host('checkers', hasNative: true);
