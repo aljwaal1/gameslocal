@@ -27,6 +27,35 @@ void main() {
     );
   });
 
+  test('swept entry time keeps substeps comparable for both seats', () {
+    final initial = roadFirstContact(
+      previousPlayerX: .28,
+      playerX: .28,
+      carX: .28,
+      previousCarY: .82,
+      carY: .827,
+    );
+    final delayed = roadFirstContact(
+      previousPlayerX: .64,
+      playerX: .64,
+      carX: .64,
+      previousCarY: .75,
+      carY: .759,
+    );
+    expect(initial, 0);
+    expect(delayed, closeTo(4 / 9, 1e-8));
+    expect(
+      roadFirstContact(
+        previousPlayerX: .28,
+        playerX: .28,
+        carX: .64,
+        previousCarY: .75,
+        carY: .759,
+      ),
+      isNull,
+    );
+  });
+
   test('Long steps use actual steering before traffic clears the lane', () {
     final motion = RoadSteeringMotion()..aimAt(.16);
     for (var i = 0; i < 50; i++) {
