@@ -104,7 +104,19 @@ void main() {
         'roundFinished',
       });
       expect(current()['action'], 'browser_cards_state');
-      expect(current()['hand'], _faces(game.botHand));
+      final hostHand = _faces(game.playerHand);
+      final guestHand = _faces(game.botHand);
+      String identity(Map<String, String> face) =>
+          "${face['rank']}${face['suit']}";
+      expect(current()['hand'], guestHand);
+      expect(
+          hostHand
+              .map(identity)
+              .toSet()
+              .intersection(guestHand.map(identity).toSet()),
+          isEmpty);
+      expect(host.native, isEmpty,
+          reason: 'do not send the deterministic native seed to Safari');
       expect(current()['table'], _faces(game.table));
       expect(current()['opponentCount'], game.playerHand.length);
       expect(current()['opponentScore'], game.playerScore);

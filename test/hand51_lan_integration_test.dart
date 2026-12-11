@@ -116,8 +116,37 @@ void main() {
     addTearDown(match.dispose);
     final state = (await first)['data'] as Map;
     expect(state['hand'], List.generate(13, (i) => i + 13));
-    expect(state.containsKey('deck'), false);
-    expect(state.containsKey('opponentHand'), false);
+    expect(state.keys.toSet(), {
+      'action',
+      'revision',
+      'round',
+      'turnMine',
+      'drew',
+      'stockCount',
+      'discard',
+      'hand',
+      'opponentCount',
+      'melds',
+      'opening',
+      'openingPoints',
+      'opened',
+      'opponentOpened',
+      'ownPenalty',
+      'opponentPenalty',
+      'roundFinished',
+      'matchFinished',
+    });
+    final hostView = match.view!;
+    expect(hostView['hand'], List.generate(13, (i) => i));
+    expect(
+        (hostView['hand'] as List)
+            .toSet()
+            .intersection((state['hand'] as List).toSet()),
+        isEmpty);
+    expect(state['opponentCount'], (hostView['hand'] as List).length);
+    expect(state['discard'], hostView['discard']);
+    expect(state['discard'], 53);
+    expect(state['melds'], hostView['melds']);
     expect(match.play(const Hand51Command(Hand51Op.drawDeck, 0)), true);
     await events
         .firstWhere((x) => x['type'] == 'state' && x['data']['revision'] == 1)
@@ -127,7 +156,10 @@ void main() {
         .timeout(timeout);
     expect(match.play(const Hand51Command(Hand51Op.discard, 1, cards: [52])),
         true);
-    expect((await turn)['data']['turnMine'], true);
+    final publicAfterDiscard = (await turn)['data'] as Map;
+    expect(publicAfterDiscard['turnMine'], true);
+    expect(publicAfterDiscard['discard'], 52);
+    expect(publicAfterDiscard.containsKey('discardHistory'), false);
 
     final draws = events
         .firstWhere((x) => x['type'] == 'state' && x['data']['revision'] == 3)

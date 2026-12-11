@@ -342,6 +342,12 @@ class _NameAnimalObjectGameScreenState
     FocusScope.of(context).unfocus();
     setState(() => _submitted = true);
     GameFeedback.tap(GameAudioTheme.word);
+    // The host already owns these answers. Broadcasting its submission
+    // would reveal it to every native peer before the round result.
+    if (_isHost) {
+      _receiveSubmission(_myId, _playerName, _round, values, endAll);
+      return;
+    }
     _network?.sendMove({
       'action': 'categories_submit',
       'round': _round,
@@ -349,7 +355,6 @@ class _NameAnimalObjectGameScreenState
       'answers': values,
       'endAll': endAll,
     }, senderId: _myId);
-    if (_isHost) _receiveSubmission(_myId, _playerName, _round, values, endAll);
   }
 
   void _stopAndSubmit() {

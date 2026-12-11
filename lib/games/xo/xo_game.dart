@@ -15,9 +15,10 @@ import 'xo_iphone_bridge.dart';
 enum XoCell { empty, x, o }
 
 class XoGameScreen extends StatefulWidget {
-  const XoGameScreen({super.key, this.networkCore});
+  const XoGameScreen({super.key, this.networkCore, this.iphoneBridgeFactory});
 
   final LocalNetworkCore? networkCore;
+  final IphoneGameBridge Function()? iphoneBridgeFactory;
 
   @override
   State<XoGameScreen> createState() => _XoGameScreenState();
@@ -70,10 +71,10 @@ class _XoGameScreenState extends State<XoGameScreen>
   }
 
   String get _opponentId {
-    if (_iphonePlayers.isNotEmpty) return _iphonePlayers.first.id;
     final players = widget.networkCore?.state.players ?? const <LocalPlayer>[];
     final guest = players.where((player) => !player.isHost);
-    return guest.isNotEmpty ? guest.first.id : '';
+    if (guest.isNotEmpty) return guest.first.id;
+    return _iphonePlayers.firstOrNull?.id ?? '';
   }
 
   String get _turnId => xTurn ? _hostId : _opponentId;
@@ -91,7 +92,7 @@ class _XoGameScreenState extends State<XoGameScreen>
   }
 
   Future<void> _startIphoneBridge() async {
-    final bridge = createXoIphoneBridge();
+    final bridge = widget.iphoneBridgeFactory?.call() ?? createXoIphoneBridge();
     _iphoneBridge = bridge;
     _iphonePlayersSub = bridge.players.stream.listen((players) {
       if (!mounted) return;
@@ -102,7 +103,10 @@ class _XoGameScreenState extends State<XoGameScreen>
       if (event.type == 'move') {
         final index = (event.data['index'] as num?)?.toInt() ?? -1;
         _place(index, XoCell.o, senderId: event.playerId, notify: false);
-      } else if (event.type == 'reset') {
+      } else if (event.type == 'reset' &&
+          event.playerId == _opponentId &&
+          !connectionLost &&
+          roundCounted) {
         _resetBoard(notifyPeer: true);
       }
     });
@@ -322,18 +326,22 @@ class _XoGameScreenState extends State<XoGameScreen>
   }
 
   void _broadcastWebState() {
-    _iphoneBridge?.broadcast(<String, dynamic>{
-      'type': 'state',
-      'cells': cells
-          .map((cell) => cell == XoCell.empty ? '' : cell.name.toUpperCase())
-          .toList(),
-      'turnId': _turnId,
-      'message': message,
-      'xWins': xWins,
-      'oWins': oWins,
-      'draws': draws,
-      'finished': roundCounted,
-    });
+    _iphoneBridge?.broadcastToPlayers((playerId) => <String, dynamic>{
+          'type': 'state',
+          'seat': playerId == _opponentId,
+          'canReset':
+              playerId == _opponentId && roundCounted && !connectionLost,
+          'cells': cells
+              .map(
+                  (cell) => cell == XoCell.empty ? '' : cell.name.toUpperCase())
+              .toList(),
+          'turnId': _turnId,
+          'message': message,
+          'xWins': xWins,
+          'oWins': oWins,
+          'draws': draws,
+          'finished': roundCounted,
+        });
   }
 
   void _cancelBotMove() {

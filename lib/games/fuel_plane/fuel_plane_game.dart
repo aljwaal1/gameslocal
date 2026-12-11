@@ -626,12 +626,14 @@ class _FuelPlaneGameScreenState extends State<FuelPlaneGameScreen>
         m.type != NetworkMessageType.move) return;
     final action = m.payload['action']?.toString();
     if (action == 'plane_start_request' && isHost) {
-      start();
+      if (!running && _foreground) start();
       return;
     }
     if (action == 'plane_control' && isHost) {
-      final x = (m.payload['x'] as num?)?.toDouble();
-      if (x != null) {
+      if (!running || !remoteAlive || !_foreground) return;
+      final raw = m.payload['x'];
+      if (raw is num && raw.isFinite) {
+        final x = raw.toDouble();
         final next = x.clamp(.08, .92).toDouble();
         _motion.turn(next - remoteX, remote: true);
         setState(() => remoteX = next);

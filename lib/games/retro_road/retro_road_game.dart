@@ -488,6 +488,8 @@ class _RetroRoadGameScreenState extends State<RetroRoadGameScreen>
       return;
     }
     if (action == 'road_control' && isHost) {
+      // Late controls must not alter the final pose or pre-start state.
+      if (!running || gameOver || localCrashed || remoteCrashed) return;
       final x = _finiteRoadNumber(m.payload['x']);
       if (x != null) {
         remoteX = x.clamp(.16, .84);

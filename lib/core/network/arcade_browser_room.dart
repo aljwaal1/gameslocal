@@ -5,8 +5,8 @@ import 'dart:math';
 
 import 'arcade_browser_games.dart';
 import 'arcade_browser_page.dart';
+import 'local_lan_address.dart';
 import 'local_network_core.dart';
-import 'local_wifi_transport.dart';
 import 'network_message.dart';
 
 /// Serves a single LAN guest. Android runs all game rules and physics.
@@ -52,8 +52,7 @@ class ArcadeBrowserRoom {
       throw StateError('Start a new local Android room first.');
     }
     // A room can outlive the Wi-Fi connection it was created on.
-    final ip = bindAddress ??
-        InternetAddress.tryParse(await LocalWifiTransport.currentLocalIpv4());
+    final ip = bindAddress ?? await LocalLanAddress.lookup();
     if (ip == null ||
         ip.type != InternetAddressType.IPv4 ||
         ip.address == '0.0.0.0' ||

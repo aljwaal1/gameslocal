@@ -9,6 +9,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/app_settings.dart';
 import '../../core/audio_feedback.dart';
 import '../../core/pregame_qr_lobby.dart';
+import '../../core/network/legacy_lan_invite.dart';
+import '../../core/network/local_lan_address.dart';
 import '../../core/network/local_network_core.dart';
 import '../../core/network/network_message.dart';
 import 'dots_boxes_match.dart';
@@ -48,7 +50,8 @@ class _WebEvent {
 class _LineWebBridge {
   _LineWebBridge(this.kind);
 
-  static const int port = 40446;
+  static const int _maxWebPlayers = 12;
+  static const int _maxMessageCharacters = 32768;
 
   final LineGameKind kind;
   HttpServer? _server;
@@ -61,37 +64,17 @@ class _LineWebBridge {
 
   Future<String> start() async {
     await _server?.close(force: true);
-    _server = await HttpServer.bind(
-      InternetAddress.anyIPv4,
-      port,
-      shared: true,
+    final address = await LocalLanAddress.require();
+    _server = await HttpServer.bind(address, 0);
+    final invite = LegacyLanInvite(address, _server!.port);
+    _server!.listen(
+      (request) => invite.handle(
+        request,
+        html: () => _html(kind),
+        onSocket: _attachSocket,
+      ),
     );
-    _server!.listen(_handleRequest);
-
-    final interfaces = await NetworkInterface.list(
-      type: InternetAddressType.IPv4,
-      includeLoopback: false,
-    );
-    for (final interface in interfaces) {
-      for (final address in interface.addresses) {
-        if (!address.address.startsWith('169.254.')) {
-          return 'http://${address.address}:$port';
-        }
-      }
-    }
-    return 'http://0.0.0.0:$port';
-  }
-
-  Future<void> _handleRequest(HttpRequest request) async {
-    if (request.uri.path == '/ws' &&
-        WebSocketTransformer.isUpgradeRequest(request)) {
-      _attachSocket(await WebSocketTransformer.upgrade(request));
-      return;
-    }
-
-    request.response.headers.contentType = ContentType.html;
-    request.response.write(_html(kind));
-    await request.response.close();
+    return invite.url.toString();
   }
 
   void _attachSocket(WebSocket socket) {
@@ -100,7 +83,8 @@ class _LineWebBridge {
     socket.listen(
       (dynamic raw) {
         try {
-          final dynamic decoded = jsonDecode(raw.toString());
+          if (raw is! String || raw.length > _maxMessageCharacters) return;
+          final dynamic decoded = jsonDecode(raw);
           if (decoded is! Map) return;
           final message = decoded.map<String, dynamic>(
             (dynamic key, dynamic value) =>
@@ -109,7 +93,15 @@ class _LineWebBridge {
           final type = (message['type'] ?? '').toString();
 
           if (type == 'join') {
-            final name = (message['name'] ?? '').toString().trim();
+            if (playerId != null) return;
+            if (_players.length >= _maxWebPlayers) {
+              socket.add(
+                  jsonEncode({'type': 'error', 'message': 'الغرفة ممتلئة'}));
+              unawaited(socket.close(WebSocketStatus.policyViolation));
+              return;
+            }
+            final rawName = (message['name'] ?? '').toString().trim();
+            final name = String.fromCharCodes(rawName.runes.take(32));
             playerId = 'web-${DateTime.now().microsecondsSinceEpoch}';
             final player = _WebPlayer(
               playerId!,
@@ -169,6 +161,7 @@ class _LineWebBridge {
   static String _html(LineGameKind kind) {
     final title = kind == LineGameKind.sheikhBeard ? 'لعبة اللحية' : 'المربعات';
     final gameName = kind.name;
+    final skin = kind == LineGameKind.sheikhBeard ? 'beard' : 'dots';
     return '''<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -176,26 +169,40 @@ class _LineWebBridge {
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>$title</title>
 <style>
-*{box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;background:#f6f3ff;color:#241a2e;padding:18px}
-.card{background:#fff;border-radius:22px;padding:16px;margin:10px 0;box-shadow:0 8px 25px #3b17601a}
-h1{text-align:center}input,button{width:100%;font-size:18px;padding:13px;border-radius:14px;margin:6px 0}
-input{border:1px solid #d8cdea}button{border:0;background:#6f2dbd;color:#fff;font-weight:800}.hidden{display:none}
-canvas{width:100%;aspect-ratio:1;background:#fff;border-radius:18px;touch-action:none}
-.scores{display:flex;gap:8px;flex-wrap:wrap}.pill{flex:1;min-width:110px;background:#eee8ff;border-radius:14px;padding:10px;text-align:center}.turn{font-size:18px;font-weight:800;text-align:center;margin-bottom:12px}.turn-name{font-size:28px;font-weight:950;display:inline-block;margin-inline-start:6px}.player-name{font-weight:900;font-size:18px}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{--bg:#0c1928;--panel:#14283d;--border:#335674;--text:#ecf8ff;--muted:#bfd3e3;--accent:#72ccff;--pill:#1b354b;color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;min-height:100vh;min-height:100dvh;background:radial-gradient(ellipse at 65% -12%,#203952,var(--bg) 74%);color:var(--text);padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));display:grid;place-items:center}
+body.beard{--bg:#0a1823;--panel:#17353f;--border:#477983;--text:#e5f5f6;--muted:#adccd2;--accent:#ffd47a;--pill:#233944;background:linear-gradient(140deg,#10272f,var(--bg))}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:10px;box-shadow:0 8px 24px #07101666}
+h1,h2{text-align:center;margin:0 0 6px;font-size:1.12rem}input,button{width:100%;min-height:44px;font:inherit;padding:8px;border-radius:11px;margin:5px 0}
+input{border:1px solid var(--border);background:var(--bg);color:var(--text)}button{border:0;background:var(--accent);color:#13283c;font-weight:800}
+#join,#game{width:min(100%,510px)}#game{display:grid;gap:5px}#game.hidden,.hidden{display:none}
+canvas{display:block;width:min(100%,54vh,510px);width:min(100%,54dvh,510px);height:auto;aspect-ratio:1;touch-action:none;margin:auto;align-self:center;justify-self:center}
+.scores{display:flex;gap:5px;flex-wrap:wrap;justify-content:center}.pill{display:flex;align-items:center;gap:4px;min-width:0;max-width:47%;background:var(--pill);border:1px solid var(--border);border-radius:10px;padding:3px 6px;font-size:.78rem}
+.pill.active{border-color:var(--accent)}.player-name{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tick{width:9px;height:9px;flex:none;border-radius:50%;background:var(--p);border:1px solid #ffffff80}.pill.active .tick{border:0;border-radius:0;clip-path:polygon(20% 0,95% 50%,20% 100%)}
+.pill b{color:var(--p-score,var(--text));font-weight:900}
+#status{font-size:1rem;color:var(--accent);font-weight:900;text-align:center;margin:3px 0 7px;overflow-wrap:anywhere}.detail{text-align:center;margin:6px 0 0;color:var(--muted);font-size:.75rem}
+@media (orientation:landscape) and (max-height:520px){
+#game{width:min(100%,760px);grid-template-columns:minmax(140px,1fr) auto;align-items:center;gap:8px}
+canvas{width:min(58vw,87vh);width:min(58vw,87dvh)}
+}
 </style>
 </head>
-<body>
+<body class="$skin">
 <section id="join" class="card">
 <h1>$title</h1>
-<input id="name" placeholder="اسم اللاعب">
+<input id="name" placeholder="اسم اللاعب" aria-label="اسم اللاعب">
 <button id="joinBtn">دخول</button>
+<p id="joinStatus" class="detail" role="status"></p>
 </section>
 <section id="game" class="hidden">
 <div class="card">
-<div id="status">بانتظار بدء اللعبة...</div>
+<h2>$title</h2>
+<div id="status" role="status">بانتظار بدء اللعبة...</div>
 <div id="scores" class="scores"></div>
+<p id="detail" class="detail"></p>
 </div>
-<canvas id="board" width="700" height="700"></canvas>
+<canvas id="board" width="700" height="700" role="img" aria-label="$title"></canvas>
 </section>
 <script>
 const kind='$gameName';
@@ -215,14 +222,22 @@ function beep(freq=660,duration=.07,gain=.055){
 document.getElementById('joinBtn').addEventListener('click',()=>{
   const name=document.getElementById('name').value.trim();
   if(!name)return;
-  ws=new WebSocket(`ws://\${location.host}/ws`);
+  ws=new WebSocket(`ws://\${location.host}\${location.pathname}ws`);
   ws.onopen=()=>ws.send(JSON.stringify({type:'join',name}));
+  ws.onclose=()=>{
+    state.interrupted=true;draw();
+    document.getElementById('joinStatus').textContent='انقطع الاتصال بالغرفة.';
+    document.getElementById('join').classList.remove('hidden');
+    document.getElementById('game').classList.add('hidden');
+  };
   ws.onmessage=(event)=>{
     const message=JSON.parse(event.data);
     if(message.type==='joined'){
       id=message.id;
       document.getElementById('join').classList.add('hidden');
       document.getElementById('game').classList.remove('hidden');
+    }else if(message.type==='error'){
+      document.getElementById('joinStatus').textContent=message.message||'تعذر الدخول';
     }else if(message.type==='state'){
       state=message;
       draw();
@@ -231,7 +246,7 @@ document.getElementById('joinBtn').addEventListener('click',()=>{
 });
 
 canvas.addEventListener('click',(event)=>{
-  if(!ws||state.finished||state.turnId!==id)return;
+  if(!ws||state.finished||state.interrupted||state.turnId!==id)return;
   const rect=canvas.getBoundingClientRect();
   const px=(event.clientX-rect.left)*700/rect.width;
   const py=(event.clientY-rect.top)*700/rect.height;
@@ -267,69 +282,92 @@ canvas.addEventListener('click',(event)=>{
   }
 });
 
+const dotsPalette=['#ff8999','#72ccff','#63e1bd','#ffbc76'];
+const beard=kind==='sheikhBeard';
+function trace(a,b,color,width){
+  if(!a||!b)return;
+  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+}
+function rounded(x,y,w,h,r){
+  ctx.beginPath();ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+}
+function dot(p,r,fill,outline,width){
+  ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();
+  if(outline){ctx.strokeStyle=outline;ctx.lineWidth=width;ctx.stroke();}
+}
+function beardGuides(points){
+  // Paint the three axes of the host triangle using its public coordinates.
+  const groups=new Map();
+  points.forEach(p=>[p.y,p.x*78-p.y*38,p.x*78+p.y*38].forEach((v,axis)=>{
+    const key=axis+':'+v;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(p);
+  }));
+  return [...groups.values()].filter(points=>points.length>1).map(points=>{
+    points.sort((a,b)=>a.y-b.y||a.x-b.x);
+    return [points[0],points[points.length-1]];
+  });
+}
 function draw(){
-  ctx.clearRect(0,0,700,700);
-  const turnPlayer=(state.players||[]).find(p=>p.id===state.turnId);
-  const status=document.getElementById('status');
-  status.className='turn';
-  if(state.finished){
-    status.textContent=state.message||'انتهت المباراة';
-  }else if(turnPlayer){
-    const name=document.createElement('span');
-    name.className='turn-name';
-    name.style.color=turnPlayer.color||'#6f2dbd';
-    name.textContent=turnPlayer.name||'لاعب';
-    status.replaceChildren(document.createTextNode('الدور: '),name);
-  }else{
-    status.textContent=state.message||'';
-  }
-  const scoreTotal=(state.players||[]).reduce((n,p)=>n+(p.score||0),0);
+  const players=state.players||[],points=state.points||[],boxes=state.boxes||[];
+  const colors=new Map(players.map((p,i)=>[p.id,beard?p.color:dotsPalette[i%dotsPalette.length]]));
+  const turnPlayer=players.find(p=>p.id===state.turnId);
+  document.getElementById('status').textContent=state.finished||state.interrupted||players.length<2
+    ?state.message||'بانتظار بدء اللعبة...'
+    :state.turnId===id?(beard?'دورك • ظلّل نقطة':'دورك · اختر خطًا')
+    :'الدور: '+(turnPlayer?.name||'لاعب');
+  document.getElementById('detail').textContent=beard?'أكمل خطًا مستقيمًا لتحصد نقاطه وتلعب مجددًا'
+    :'المربعات المكتملة: '+boxes.filter(box=>box.ownerId).length+' من '+boxes.length;
+  const scoreTotal=players.reduce((n,p)=>n+(p.score||0),0);
   if(scoreTotal>lastScoreTotal)beep(1040,.14,.075);
   lastScoreTotal=scoreTotal;
-  const scorePills=(state.players||[]).map(p=>{
+  const scorePills=players.map(p=>{
     const pill=document.createElement('div');
     pill.className='pill';
-    const name=document.createElement('span');
-    name.className='player-name';
-    name.style.color=p.color||'#241a2e';
-    name.textContent=p.name||'لاعب';
-    const value=document.createElement('b');
-    value.textContent=String(p.score||0);
-    pill.append(name,document.createElement('br'),value);
+    pill.classList.toggle('active',!state.finished&&!state.interrupted&&p.id===state.turnId);
+    const color=colors.get(p.id)||'#ecf8ff';
+    pill.style.setProperty('--p',color);
+    if(!beard)pill.style.setProperty('--p-score',color);
+    const tick=document.createElement('i');tick.className='tick';tick.setAttribute('aria-hidden','true');
+    const name=document.createElement('span');name.className='player-name';name.textContent=p.name||'لاعب';
+    const value=document.createElement('b');value.textContent=String(p.score||0);
+    pill.append(tick,name,value);
     return pill;
   });
   document.getElementById('scores').replaceChildren(...scorePills);
 
-  (state.boxes||[]).forEach(box=>{
-    if(!box.color)return;
-    const a=state.points[box.points[0]];
-    const b=state.points[box.points[3]];
-    ctx.fillStyle=box.color+'44';
-    ctx.fillRect(a.x+8,a.y+8,b.x-a.x-16,b.y-a.y-16);
-  });
+  ctx.clearRect(0,0,700,700);
+  const gradient=ctx.createLinearGradient(4,4,696,696);
+  gradient.addColorStop(0,'#203952');gradient.addColorStop(1,'#13283c');
+  rounded(4,4,692,692,beard?32:26);
+  ctx.fillStyle=beard?'#17353f':gradient;ctx.fill();
+  ctx.strokeStyle=beard?'#477983':'#456782';ctx.lineWidth=3;ctx.stroke();
 
-  (state.lines||[]).forEach(line=>{
-    const a=state.points[line.a],b=state.points[line.b];
-    ctx.strokeStyle=line.color;
-    ctx.lineWidth=10;
-    ctx.lineCap='round';
-    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
-  });
+  if(beard){
+    beardGuides(points).forEach(([a,b])=>trace(a,b,'#42626a',3));
+    (state.lines||[]).forEach(line=>trace(points[line.a],points[line.b],colors.get(line.ownerId)||line.color,11));
+    points.forEach(p=>{
+      dot({x:p.x,y:p.y+3},18,'#0a242d');
+      dot(p,16,colors.get(p.ownerId)||'#f2fbfa',p.ownerId?'#e5f5f6':'#779d9e',p.ownerId?3:2);
+    });
+    return;
+  }
 
-  (state.edges||[]).forEach(edge=>{
-    const a=state.points[edge.a],b=state.points[edge.b];
-    ctx.strokeStyle=edge.color||'#ddd';
-    ctx.lineWidth=edge.ownerId?8:3;
-    ctx.lineCap='round';
-    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+  boxes.forEach(box=>{
+    const color=colors.get(box.ownerId);
+    const a=points[box.points[0]],b=points[box.points[3]];
+    if(!color||!a||!b)return;
+    rounded(a.x+9,a.y+9,b.x-a.x-18,b.y-a.y-18,14);
+    ctx.fillStyle=color+'45';ctx.fill();
+    const x=(a.x+b.x)/2,y=(a.y+b.y)/2;
+    ctx.strokeStyle=color;ctx.lineWidth=5;ctx.lineJoin='round';ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(x-12,y);ctx.lineTo(x-3,y+9);ctx.lineTo(x+14,y-10);ctx.stroke();
   });
-
-  (state.points||[]).forEach(point=>{
-    ctx.fillStyle=point.color||'#fff';
-    ctx.strokeStyle='#382747';
-    ctx.lineWidth=3;
-    ctx.beginPath();ctx.arc(point.x,point.y,14,0,Math.PI*2);ctx.fill();ctx.stroke();
-  });
+  (state.edges||[]).forEach(edge=>trace(points[edge.a],points[edge.b],colors.get(edge.ownerId)||'#708da4',edge.ownerId?12:4));
+  points.forEach(p=>dot(p,11,'#dceefa','#0d1d2d',3));
 }
 </script>
 </body>
@@ -359,6 +397,7 @@ class _LineGameScreenState extends State<LineGameScreen> {
   final List<_WebPlayer> _webPlayers = <_WebPlayer>[];
 
   StreamSubscription<NetworkMessage>? _networkSubscription;
+  StreamSubscription<LocalNetworkState>? _networkStateSubscription;
   StreamSubscription<List<_WebPlayer>>? _webPlayersSubscription;
   StreamSubscription<_WebEvent>? _webEventsSubscription;
   _LineWebBridge? _bridge;
@@ -369,6 +408,9 @@ class _LineGameScreenState extends State<LineGameScreen> {
   Timer? _botMoveTimer;
   final Map<String, String> _synchronizedPlayerNames = <String, String>{};
   List<Map<String, String>> _guestRoster = const [];
+  List<Map<String, String>>? _matchRoster;
+  bool _interrupted = false;
+  static const _interruptedText = 'توقفت المباراة بسبب انقطاع أحد اللاعبين.';
   String? _authoritativeResultMessage;
   int _turnIndex = 0;
 
@@ -393,6 +435,10 @@ class _LineGameScreenState extends State<LineGameScreen> {
       ];
     }
     if (!_isHost && _guestRoster.isNotEmpty) return _guestRoster;
+    return _matchRoster ?? _connectedPlayers;
+  }
+
+  List<Map<String, String>> get _connectedPlayers {
     final result = <Map<String, String>>[];
     for (final player
         in widget.networkCore?.state.players ?? const <LocalPlayer>[]) {
@@ -427,6 +473,8 @@ class _LineGameScreenState extends State<LineGameScreen> {
     }
     _networkSubscription =
         widget.networkCore?.messages.listen(_handleNetworkMessage);
+    _networkStateSubscription =
+        widget.networkCore?.stateStream.listen(_syncConnectionState);
     if (!_isOffline && _isHost) {
       _startWebBridge();
     }
@@ -531,10 +579,9 @@ class _LineGameScreenState extends State<LineGameScreen> {
         for (final player in players) {
           _scores.putIfAbsent(player.id, () => 0);
         }
-        if (_players.isNotEmpty) {
-          _turnIndex %= _players.length;
-        } else {
-          _turnIndex = 0;
+        _checkConnectedSeats();
+        if (_matchRoster == null) {
+          _turnIndex = _players.isEmpty ? 0 : _turnIndex % _players.length;
         }
       });
       _broadcastState();
@@ -559,6 +606,31 @@ class _LineGameScreenState extends State<LineGameScreen> {
     }
   }
 
+  void _checkConnectedSeats() {
+    final seats = _matchRoster;
+    if (seats == null || _interrupted || _isBoardFull) return;
+    final connectedIds = _connectedPlayers.map((p) => p['id']).toSet();
+    if (seats.any((p) => !connectedIds.contains(p['id']))) {
+      _interrupted = true;
+    }
+  }
+
+  void _syncConnectionState(LocalNetworkState state) {
+    if (!mounted || _isOffline) return;
+    if (_isHost) {
+      final previous = _interrupted;
+      _checkConnectedSeats();
+      if (previous != _interrupted) {
+        setState(() {});
+        _broadcastState();
+      }
+    } else if (state.status == LocalNetworkStatus.disconnected &&
+        !_isBoardFull &&
+        !_interrupted) {
+      setState(() => _interrupted = true);
+    }
+  }
+
   void _handleNetworkMessage(NetworkMessage message) {
     if (message.type != NetworkMessageType.move) return;
     final action = (message.payload['action'] ?? '').toString();
@@ -571,12 +643,16 @@ class _LineGameScreenState extends State<LineGameScreen> {
           widget.networkCore?.state.players ?? const <LocalPlayer>[];
       final knownHost = players
           .any((player) => player.isHost && player.id == message.senderId);
-      _applyState(message.payload, fromKnownHost: knownHost);
+      if (knownHost) _applyState(message.payload, fromKnownHost: true);
     }
   }
 
   void _requestMove(int index) {
-    if (_isBoardFull || _turnId != _myId || index < 0) return;
+    if (_interrupted ||
+        _isBoardFull ||
+        _players.length < 2 ||
+        _turnId != _myId ||
+        index < 0) return;
 
     if (_isHost) {
       _processMove(_myId, index);
@@ -592,20 +668,26 @@ class _LineGameScreenState extends State<LineGameScreen> {
   }
 
   void _processMove(String playerId, int index) {
-    if (!_isHost || _isBoardFull || playerId != _turnId || index < 0) return;
+    if (!_isHost ||
+        _interrupted ||
+        _isBoardFull ||
+        playerId != _turnId ||
+        index < 0) return;
 
     var gained = 0;
     final players = _players;
     final playerIndex =
         players.indexWhere((player) => player['id'] == playerId);
-    if (playerIndex < 0) return;
+    if (playerIndex < 0 || players.length < 2) return;
 
     if (widget.kind == LineGameKind.sheikhBeard) {
       if (index >= _pointOwners.length || _pointOwners[index] >= 0) return;
+      if (!_isOffline) _matchRoster ??= List.unmodifiable(players);
       _pointOwners[index] = playerIndex;
       gained = _claimCompletedSheikhLines(playerIndex, playerId);
     } else {
       if (index >= _edgeOwners.length || _edgeOwners[index] != null) return;
+      if (!_isOffline) _matchRoster ??= List.unmodifiable(players);
       _edgeOwners[index] = playerId;
       gained = _claimCompletedBoxes(playerId);
     }
@@ -755,12 +837,10 @@ class _LineGameScreenState extends State<LineGameScreen> {
       : _edgeOwners.every((owner) => owner != null);
 
   Set<String> get _winnerIds {
-    if (_scores.isEmpty) return const <String>{};
-    final int best = _scores.values.reduce((int a, int b) => a > b ? a : b);
-    return _scores.entries
-        .where((entry) => entry.value == best)
-        .map((entry) => entry.key)
-        .toSet();
+    final ids = _players.map((player) => player['id']!).toList();
+    if (ids.isEmpty) return const <String>{};
+    final best = ids.map((id) => _scores[id] ?? 0).reduce(math.max);
+    return ids.where((id) => (_scores[id] ?? 0) == best).toSet();
   }
 
   String _resultMessage(List<Map<String, String>> players) {
@@ -857,13 +937,18 @@ class _LineGameScreenState extends State<LineGameScreen> {
       'turnId': _turnId,
       'turnIndex': _turnIndex,
       'finished': _isBoardFull,
+      'interrupted': _interrupted,
       'message': _isBoardFull
           ? _resultMessage(players)
-          : players.length < 2
-              ? 'بانتظار لاعب آخر'
-              : 'الدور: $turnName',
+          : _interrupted
+              ? _interruptedText
+              : players.length < 2
+                  ? 'بانتظار لاعب آخر'
+                  : 'الدور: $turnName',
       'players': serializedPlayers,
-      'scores': _scores,
+      'scores': {
+        for (final player in players) player['id']!: _scores[player['id']] ?? 0
+      },
       'points': List<Map<String, dynamic>>.generate(
         _points.length,
         (index) {
@@ -1000,6 +1085,7 @@ class _LineGameScreenState extends State<LineGameScreen> {
         : null;
     setState(() {
       if (synchronizedRoster != null) _guestRoster = synchronizedRoster;
+      _interrupted = _interrupted || state['interrupted'] == true;
       _turnIndex = (state['turnIndex'] as num?)?.toInt() ?? 0;
       _scores
         ..clear()
@@ -1028,7 +1114,7 @@ class _LineGameScreenState extends State<LineGameScreen> {
   }
 
   void _handleTap(TapUpDetails details, BoxConstraints constraints) {
-    if (_isBoardFull || _turnId != _myId) return;
+    if (_interrupted || _isBoardFull || _turnId != _myId) return;
 
     final side = math.min(constraints.maxWidth, constraints.maxHeight);
     if (side <= 0) return;
@@ -1077,6 +1163,7 @@ class _LineGameScreenState extends State<LineGameScreen> {
   void dispose() {
     _botMoveTimer?.cancel();
     _networkSubscription?.cancel();
+    _networkStateSubscription?.cancel();
     _webPlayersSubscription?.cancel();
     _webEventsSubscription?.cancel();
     _bridge?.dispose();
@@ -1167,7 +1254,11 @@ class _LineGameScreenState extends State<LineGameScreen> {
           claimed: _claimedSheikhLines,
           turnId: _turnId,
           myId: _myId,
-          result: _isBoardFull ? _resultMessage(players) : null,
+          result: _interrupted
+              ? _interruptedText
+              : _isBoardFull
+                  ? _resultMessage(players)
+                  : null,
           botLevel: _isOffline ? settings.botDifficultyTextFor(_gameId) : null,
           onMove: _requestMove,
         ),
@@ -1188,14 +1279,16 @@ class _LineGameScreenState extends State<LineGameScreen> {
         edgeOwners: _edgeOwners,
         boxes: _boxes,
         boxOwners: _boxOwners,
-        status: _isBoardFull
-            ? _resultMessage(players)
-            : players.length < 2
-                ? 'بانتظار لاعب آخر'
-                : _turnId == _myId
-                    ? 'دورك · اختر خطًا'
-                    : 'الدور: ${turnName ?? ''}',
-        canPlay: !_isBoardFull && _turnId == _myId,
+        status: _interrupted
+            ? _interruptedText
+            : _isBoardFull
+                ? _resultMessage(players)
+                : players.length < 2
+                    ? 'بانتظار لاعب آخر'
+                    : _turnId == _myId
+                        ? 'دورك · اختر خطًا'
+                        : 'الدور: ${turnName ?? ''}',
+        canPlay: !_interrupted && !_isBoardFull && _turnId == _myId,
         onMove: _requestMove,
         difficulty: _isOffline ? settings.botDifficultyTextFor(_gameId) : null,
         onQr: _isHost && _webUrl.startsWith('http') ? _showBrowserQr : null,

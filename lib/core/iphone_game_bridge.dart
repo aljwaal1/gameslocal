@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'network/legacy_lan_invite.dart';
+import 'network/local_lan_address.dart';
+
 class IphoneWebPlayer {
   const IphoneWebPlayer({required this.id, required this.name});
 
@@ -50,70 +53,24 @@ class IphoneGameBridge {
     await _server?.close(force: true);
     _server = null;
 
+    final address = await LocalLanAddress.require();
     try {
-      _server = await HttpServer.bind(
-        InternetAddress.anyIPv4,
-        port,
-        shared: true,
-      );
+      _server = await HttpServer.bind(address, port);
     } on SocketException {
-      _server = await HttpServer.bind(
-        InternetAddress.anyIPv4,
-        0,
-        shared: true,
-      );
+      _server = await HttpServer.bind(address, 0);
     }
 
+    final invite = LegacyLanInvite(address, _server!.port);
     _server!.listen(
-      _handleRequest,
+      (request) => invite.handle(
+        request,
+        html: () => html,
+        onSocket: _attachSocket,
+      ),
       onError: (_) {},
       cancelOnError: false,
     );
-
-    final int actualPort = _server!.port;
-    final List<NetworkInterface> interfaces = await NetworkInterface.list(
-      type: InternetAddressType.IPv4,
-      includeLoopback: false,
-    );
-    for (final NetworkInterface interface in interfaces) {
-      for (final InternetAddress address in interface.addresses) {
-        if (!address.address.startsWith('169.254.') &&
-            !address.address.startsWith('127.')) {
-          return 'http://${address.address}:$actualPort';
-        }
-      }
-    }
-    return 'http://0.0.0.0:$actualPort';
-  }
-
-  Future<void> _handleRequest(HttpRequest request) async {
-    if (_disposed) {
-      request.response.statusCode = HttpStatus.serviceUnavailable;
-      await request.response.close();
-      return;
-    }
-
-    if (request.uri.path == '/ws' &&
-        WebSocketTransformer.isUpgradeRequest(request)) {
-      try {
-        _attachSocket(await WebSocketTransformer.upgrade(request));
-      } catch (_) {
-        request.response.statusCode = HttpStatus.badRequest;
-        await request.response.close();
-      }
-      return;
-    }
-
-    if (request.uri.path != '/' && request.uri.path != '/index.html') {
-      request.response.statusCode = HttpStatus.notFound;
-      await request.response.close();
-      return;
-    }
-
-    request.response.headers.contentType = ContentType.html;
-    request.response.headers.set('Cache-Control', 'no-store');
-    request.response.write(html);
-    await request.response.close();
+    return invite.url.toString();
   }
 
   void _attachSocket(WebSocket socket) {
@@ -202,12 +159,16 @@ class IphoneGameBridge {
   }
 
   void broadcast(Map<String, dynamic> message) {
+    broadcastToPlayers((_) => message);
+  }
+
+  void broadcastToPlayers(
+      Map<String, dynamic> Function(String playerId) project) {
     if (_disposed) return;
-    final String encoded = jsonEncode(message);
     for (final MapEntry<String, WebSocket> entry
         in List<MapEntry<String, WebSocket>>.from(_sockets.entries)) {
       try {
-        entry.value.add(encoded);
+        entry.value.add(jsonEncode(project(entry.key)));
       } catch (_) {
         _remove(entry.key);
       }
