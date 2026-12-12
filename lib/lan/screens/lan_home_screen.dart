@@ -9,6 +9,7 @@ import '../../games/checkers/checkers_game.dart';
 import '../../games/chess/chess_game.dart';
 import '../../games/domino/domino_game.dart';
 import '../../games/football/professional_penalty_game.dart';
+import '../../games/hand51/hand51_definition.dart';
 import '../../games/line_games/line_games.dart';
 import '../../games/name_animal_object/name_animal_object_game.dart';
 import '../../games/xo/xo_game.dart';
@@ -60,6 +61,7 @@ class LanHomeScreen extends StatelessWidget {
       status: 'جولة متزامنة بين الداعي والمدعو',
       builder: (_, networkCore) => CardsGameScreen(networkCore: networkCore),
     ),
+    hand51Definition,
     GameDefinition(
       id: 'name_animal_object',
       name: 'اسم حيوان جماد',
@@ -283,6 +285,7 @@ class _LanGameCard extends StatelessWidget {
       case 'domino':
         return const Color(0xFFD97706);
       case 'cards':
+      case 'hand51':
         return const Color(0xFFB42358);
       case 'name_animal_object':
         return AppColors.secondary;
@@ -306,6 +309,7 @@ class _LanGameCard extends StatelessWidget {
       case 'domino':
         return Icons.dashboard_customize_rounded;
       case 'cards':
+      case 'hand51':
         return Icons.style_rounded;
       case 'name_animal_object':
         return Icons.edit_note_rounded;
@@ -321,6 +325,7 @@ class _LanGameCard extends StatelessWidget {
   bool get browserQr => const <String>{
         'xo',
         'checkers',
+        'hand51',
         'name_animal_object',
         'sheikh_beard',
         'dots_boxes',

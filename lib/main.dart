@@ -6,8 +6,7 @@ import 'core/game_definition.dart';
 import 'core/game_room.dart';
 import 'design/app_theme.dart';
 import 'games/cards/cards_game.dart';
-import 'games/hand51/hand51_game.dart';
-import 'games/hand51/hand51_duel_screen.dart';
+import 'games/hand51/hand51_definition.dart';
 import 'games/air_hockey/air_hockey_game.dart';
 import 'games/fuel_plane/fuel_plane_game.dart';
 import 'games/retro_road/retro_road_game.dart';
@@ -165,24 +164,7 @@ class HomeScreen extends StatelessWidget {
       ),
       builder: (_, networkCore) => CardsGameScreen(networkCore: networkCore),
     ),
-    GameDefinition(
-      id: 'hand51',
-      name: 'Hand 51',
-      playersText: 'لاعبان على Wi-Fi أو ضد الروبوت',
-      status: '13 ورقة • جوكران • 3 جولات • أندرويد أو Safari',
-      capabilities:
-          const GameCapabilities(robot: true, lan: true, browser: true),
-      instructions: GameInstructions(
-        objective: 'كوّن مجموعات وتسلسلات وتخلّص من أوراقك بأقل عقوبة.',
-        controls:
-            'خذ ورقة من الرزمة أو آخر ورقة مرمية. مرّر يدك أفقيًا واضغط لاختيار أوراقك.',
-        keyRule:
-            'اجمع 51 نقطة على الأقل قبل تأكيد الفتح. للرمي، حدّد ورقة واحدة ثم اضغط «ارمِ».',
-      ),
-      builder: (_, networkCore) => networkCore == null
-          ? const Hand51GameScreen()
-          : Hand51DuelScreen(network: networkCore),
-    ),
+    hand51Definition,
     GameDefinition(
       id: 'air_hockey',
       name: 'الهوكي الهوائي',
@@ -838,6 +820,7 @@ class _GameCard extends StatelessWidget {
         'domino',
         'chess',
         'cards',
+        'hand51',
         'name_animal_object',
         'sheikh_beard',
         'dots_boxes',
