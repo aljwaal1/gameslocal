@@ -38,6 +38,7 @@ class ArcadeBrowserRoom {
   var _guestExpired = false;
   var _lastMoveMs = -1000;
   var _lastStartMs = -1000;
+  var _lastHand51SyncMs = -1000;
 
   static String _secret() {
     final random = Random.secure();
@@ -181,7 +182,7 @@ class ArcadeBrowserRoom {
       _resumeTimeout?.cancel();
       _resumeTimeout = null;
       if (existing != null) host.markReady(id, true);
-      _lastMoveMs = _lastStartMs = -1000;
+      _lastMoveMs = _lastStartMs = _lastHand51SyncMs = -1000;
       _send({'type': 'joined', 'started': _started, 'resume': _resume});
       if (_snapshot case final state?) _send({'type': 'state', 'data': state});
       return;
@@ -195,7 +196,11 @@ class ArcadeBrowserRoom {
     final move = game.control(packet['data']);
     if (move == null) return;
     final now = _clock.elapsedMilliseconds;
-    if (move['action'] == game.startAction) {
+    if (move['action'] == 'hand51_sync') {
+      // Read-only refreshes must not consume the timing slot for a card move.
+      if (now - _lastHand51SyncMs < 250) return;
+      _lastHand51SyncMs = now;
+    } else if (move['action'] == game.startAction) {
       if (_snapshot?['running'] == true || now - _lastStartMs < 700) return;
       _lastStartMs = now;
     } else {

@@ -34,6 +34,7 @@ window.mountArcade = function ({canvas, hud, controls, status, send, tone}) {
     .h51-main-suit {width:18px;height:18px}
     .h51-top {display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;background:#102a22;border-radius:10px}
     .h51-top button {flex:auto}
+    .h51-refresh {min-height:44px;background:#102a22;border:1px solid #4b806c;color:#e5f5ed}
     .h51-buttons button,.h51-top button,.h51-meld button {padding:7px 5px;overflow-wrap:anywhere}
     .h51-buttons .h51-discard,.h51-buttons .h51-secondary,.h51-meld .h51-secondary,.h51-top .h51-secondary
       {background:#25493e;color:#f3faff}
@@ -107,28 +108,34 @@ window.mountArcade = function ({canvas, hud, controls, status, send, tone}) {
   function scheduleRecovery() {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      if (!ready || (!pending && state) || document.hidden) return;
+      if (!ready || (!pending && !probing && state) || document.hidden) return;
       probing = true;
       send({action:'hand51_sync'});
       timer = setTimeout(() => {
-        if (!ready || (!pending && state)) return;
+        if (!ready || (!pending && !probing && state) || document.hidden) return;
         recover = true;
         notice = 'لم يصل ردّ المضيف. اطلب تحديث الحالة قبل متابعة اللعب.';
         draw();
       }, 2800);
     }, 2200);
   }
-  function sync() {
-    if (!ready || (state && !pending && !recover)) return;
+  function sync(force = false) {
+    if (!ready || document.hidden || (!force && state && !pending && !recover)) return;
     recover = false;
     notice = '';
     probing = true;
-    send({action:'hand51_sync'});
-    scheduleRecovery();
+    if (send({action:'hand51_sync'})) {
+      scheduleRecovery();
+    } else {
+      clearTimeout(timer);
+      probing = false;
+      recover = true;
+      notice = 'تعذّر الاتصال بالمضيف. حدّث حالة اللعب أو أعد الانضمام للغرفة.';
+    }
     draw();
   }
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && ready && (!state || pending || recover)) sync();
+    if (!document.hidden && ready) sync(true);
   });
 
   function canPlay() {
@@ -162,7 +169,7 @@ window.mountArcade = function ({canvas, hud, controls, status, send, tone}) {
     if (!state || !ready) {
       status.textContent = notice || (!connected ? 'أعد الانضمام للعودة إلى اللعب.' :
         !ready ? 'بانتظار بدء المضيف.' : 'بانتظار أوراق الجولة…');
-      if (recover && ready) controls.append(button('تحديث حالة اللعب','sync',true,sync));
+      if (recover && ready) controls.append(button('تحديث حالة اللعب','sync',true,()=>sync(true),'h51-refresh'));
       return;
     }
 
@@ -190,10 +197,16 @@ window.mountArcade = function ({canvas, hud, controls, status, send, tone}) {
       : view.roundFinished
         ? (view.roundWinner==='me'?'فزت بالجولة. ':'فاز الخصم بالجولة. ')+'بانتظار بدء الجولة التالية من المضيف.'
         : '';
-    status.textContent = result || notice || (pending ? 'بانتظار تأكيد المضيف…' :
-      view.turnMine ? (view.drew ? 'دورك: اختر الأوراق ثم الحركة.' : 'دورك: اسحب من الرزمة أو من أعلى الرمي.') : 'دور الخصم.');
+    const turnHint = view.turnMine
+      ? (view.drew ? 'دورك: اختر ورقة واحدة ثم اضغط «ارمِ»، أو كوّن مجموعة.' :
+        'دورك: اسحب أولًا من الرزمة أو المكشوفة لتقدر تختار الورق.')
+      : (view.round === 1 && view.revision === 0
+        ? 'الأندرويد يبدأ الجولة: انتظر حتى يسحب المضيف ويرمي ورقة.'
+        : 'دور الخصم: تتفعّل أزرارك عندما يرمي ورقة.');
+    status.textContent = result || notice || (pending ? 'بانتظار تأكيد المضيف…' : turnHint);
 
-    if (recover) controls.append(button('تحديث حالة اللعب','sync',true,sync));
+    controls.append(button(probing?'جارٍ تحديث الحالة…':'تحديث حالة اللعب','sync',
+      !probing || recover,()=>sync(true),'h51-refresh'));
     const piles = node('div','h51-top');
     piles.append(button('اسحب من الرزمة ('+view.stockCount+')','deck',active&&!view.drew&&view.stockCount>0,()=>sendAction('drawDeck')),
       button(view.discard===null?'الرمي فارغ':'خذ المكشوفة','draw-discard',

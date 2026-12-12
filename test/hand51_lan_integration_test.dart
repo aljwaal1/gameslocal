@@ -164,6 +164,11 @@ void main() {
     final draws = events
         .firstWhere((x) => x['type'] == 'state' && x['data']['revision'] == 3)
         .timeout(timeout);
+    // A simultaneous read-only sync must not consume the move rate limit.
+    ws.add(jsonEncode({
+      'type': 'move',
+      'data': {'action': 'hand51_sync'},
+    }));
     ws.add(jsonEncode({
       'type': 'move',
       'data': const Hand51Command(Hand51Op.drawDiscard, 2).toJson()
