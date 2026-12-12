@@ -26,12 +26,13 @@ void main() {
 
     expect(find.byType(GameRoomScreen), findsOneWidget);
     expect(find.byType(Hand51GameScreen), findsNothing);
+    final roomScroll = find.byType(Scrollable).first;
     final createRoom = find.text('إنشاء غرفة على نفس الشبكة');
-    await tester.scrollUntilVisible(createRoom, 180);
+    await tester.scrollUntilVisible(createRoom, 180, scrollable: roomScroll);
     expect(createRoom, findsOneWidget);
 
     final bot = find.textContaining('ابدأ الآن •');
-    await tester.scrollUntilVisible(bot, -180);
+    await tester.scrollUntilVisible(bot, -180, scrollable: roomScroll);
     await tester.pumpAndSettle();
     await tester.tap(bot);
     await tester.pumpAndSettle();
