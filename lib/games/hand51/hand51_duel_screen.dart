@@ -16,17 +16,20 @@ class Hand51DuelScreen extends StatefulWidget {
   State<Hand51DuelScreen> createState() => _Hand51DuelScreenState();
 }
 
-class _Hand51DuelScreenState extends State<Hand51DuelScreen> {
+class _Hand51DuelScreenState extends State<Hand51DuelScreen>
+    with WidgetsBindingObserver {
   late final Hand51LanSession _session;
   late final StreamSubscription<Map<String, dynamic>> _updates;
   late final StreamSubscription<LocalNetworkState> _connection;
   final _selected = <int>{};
   Timer? _waitingTimer;
   bool _waiting = false;
+  bool _needsRefresh = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _session = Hand51LanSession(widget.network);
     var oldRevision = _session.view?['revision'];
     var oldRoundFinished = false;
@@ -49,16 +52,53 @@ class _Hand51DuelScreenState extends State<Hand51DuelScreen> {
       _waitingTimer?.cancel();
       setState(() {
         _waiting = false;
+        _needsRefresh = false;
         if (newer || v['turnMine'] != true) _selected.clear();
       });
     });
+    var wasConnected = _session.connected;
     _connection = widget.network.stateStream.listen((_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      final connected = _session.connected;
+      final reconnected = connected && !wasConnected;
+      wasConnected = connected;
+      if (!_session.host && reconnected) {
+        _refresh();
+      } else if (!_session.host && !connected) {
+        _waitingTimer?.cancel();
+        setState(() {
+          _waiting = false;
+          _needsRefresh = true;
+        });
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_session.host) {
+      _refresh();
+    }
+  }
+
+  void _refresh() {
+    if (!mounted || _session.host || !_session.connected) return;
+    _waitingTimer?.cancel();
+    setState(() {
+      _waiting = true;
+      _needsRefresh = true;
+    });
+    _session.sync();
+    _waitingTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _waiting = false);
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _waitingTimer?.cancel();
     unawaited(_updates.cancel());
     unawaited(_connection.cancel());
@@ -68,7 +108,9 @@ class _Hand51DuelScreenState extends State<Hand51DuelScreen> {
 
   void _play(Hand51Op op, {List<int> cards = const [], int? meld}) {
     final revision = _session.view?['revision'];
-    if (revision is! int || _waiting || !_session.connected) return;
+    if (revision is! int || _waiting || _needsRefresh || !_session.connected) {
+      return;
+    }
     setState(() => _waiting = true);
     if (!_session.play(Hand51Command(op, revision, cards: cards, meld: meld))) {
       setState(() => _waiting = false);
@@ -77,8 +119,11 @@ class _Hand51DuelScreenState extends State<Hand51DuelScreen> {
     _waitingTimer?.cancel();
     _waitingTimer = Timer(const Duration(seconds: 2), () {
       if (!mounted) return;
-      setState(() => _waiting = false);
-      _session.sync();
+      if (_session.host) {
+        setState(() => _waiting = false);
+      } else {
+        _refresh();
+      }
     });
   }
 
@@ -119,6 +164,11 @@ class _Hand51DuelScreenState extends State<Hand51DuelScreen> {
   String _status(Map<String, dynamic> v) {
     if (!_session.connected)
       return 'انقطع اتصال اللاعب الآخر. انتظر عودته أو ارجع إلى الغرفة.';
+    if (_needsRefresh) {
+      return _waiting
+          ? 'جارٍ تحديث حالة اللعب…'
+          : 'لم يصل رد المضيف. اضغط زر تحديث حالة اللعب.';
+    }
     if (v['notice'] case final String notice) return notice;
     if (v['matchFinished'] == true) {
       return switch (v['matchWinner']) {
@@ -146,6 +196,15 @@ class _Hand51DuelScreenState extends State<Hand51DuelScreen> {
       appBar: AppBar(
         title: const Text('Hand 51 · الشبكة المحلية'),
         centerTitle: false,
+        actions: [
+          if (!_session.host)
+            IconButton(
+              key: const ValueKey('hand51-native-sync'),
+              tooltip: 'تحديث حالة اللعب',
+              icon: const Icon(Icons.refresh),
+              onPressed: _session.connected && !_waiting ? _refresh : null,
+            ),
+        ],
       ),
       body: v == null
           ? const Center(
@@ -160,7 +219,10 @@ class _Hand51DuelScreenState extends State<Hand51DuelScreen> {
   }
 
   Widget _body(Map<String, dynamic> v) {
-    final turn = _session.connected && v['turnMine'] == true && !_waiting;
+    final turn = _session.connected &&
+        v['turnMine'] == true &&
+        !_waiting &&
+        !_needsRefresh;
     final canPlay = turn && v['drew'] == true;
     final draw = turn && v['drew'] != true;
     final hand = _ids(v['hand']),
