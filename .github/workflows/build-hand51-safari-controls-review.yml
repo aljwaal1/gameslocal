@@ -2,7 +2,7 @@ name: GamesLocal Hand Wi-Fi Touch Review APK
 
 on:
   push:
-    branches: [review/hand51-safari-controls-dec12]
+    branches: [review/hand51-safari-controls-dec12, review/hand51-native-refresh-dec15]
 
 permissions:
   contents: read
