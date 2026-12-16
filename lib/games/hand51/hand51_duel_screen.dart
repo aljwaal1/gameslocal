@@ -235,6 +235,8 @@ class _Hand51DuelScreenState extends State<Hand51DuelScreen>
     final hand = _ids(v['hand']),
         melds = _groups(v['melds']),
         opening = _groups(v['opening']);
+    final rawStockCount = v['stockCount'];
+    final stockCount = rawStockCount is int ? rawStockCount : 0;
     final discard = v['discard'], points = v['openingPoints'] as int? ?? 0;
     final chosen = _selected.toList();
     final ended = v['roundFinished'] == true;
@@ -249,12 +251,29 @@ class _Hand51DuelScreenState extends State<Hand51DuelScreen>
               'نقاطك ${v['ownPenalty']}  |  منافسك ${v['opponentPenalty']}  ·  أوراقه ${v['opponentCount']}',
               style: const TextStyle(color: Colors.white70)),
           const SizedBox(height: 8),
-          Semantics(
-              liveRegion: true,
-              child: Text(_status(v),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: turn ? const Color(0xFF235641) : const Color(0xFF203932),
+              border: Border.all(
+                color: turn ? const Color(0xFF75D7A8) : const Color(0xFF557267),
+              ),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  _status(v),
                   key: const ValueKey('hand51-duel-status'),
                   style: const TextStyle(
-                      color: Color(0xFFFFD166), fontWeight: FontWeight.bold))),
+                    color: Color(0xFFFFD166),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: 12),
           if (!ended)
             Wrap(
@@ -263,10 +282,10 @@ class _Hand51DuelScreenState extends State<Hand51DuelScreen>
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   FilledButton(
-                    onPressed: draw && (v['stockCount'] as int) > 0
+                    onPressed: draw && stockCount > 0
                         ? () => _play(Hand51Op.drawDeck)
                         : null,
-                    child: Text('اسحب من الرزمة (${v['stockCount']})'),
+                    child: Text('اسحب من الرزمة ($stockCount)'),
                   ),
                   FilledButton.tonal(
                     onPressed: draw && discard is int
