@@ -207,11 +207,18 @@ class _Hand51DuelScreenState extends State<Hand51DuelScreen>
         ],
       ),
       body: v == null
-          ? const Center(
+          ? Center(
               child: Padding(
-                padding: EdgeInsets.all(18),
-                child: Text('بانتظار توزيع الأوراق من المضيف…',
-                    style: TextStyle(color: Colors.white)),
+                padding: const EdgeInsets.all(18),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    !_session.connected || _needsRefresh
+                        ? _status(const {})
+                        : 'بانتظار توزيع الأوراق من المضيف…',
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
               ),
             )
           : _body(v),
